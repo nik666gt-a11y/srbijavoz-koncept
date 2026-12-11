@@ -1,0 +1,23 @@
+import React from 'react';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
+import { c, fontSize, useColors } from '../../src/theme';
+import { Language, useTracked } from '../../src/store';
+import * as Notifications from 'expo-notifications';
+import { ScreenMotion } from '../../src/motion';
+
+const languages: Array<{ id: Language; label: string }> = [{ id: 'sr-Latn', label: 'Srpski (latinica)' }, { id: 'sr-Cyrl', label: 'Српски (ћирилица)' }, { id: 'en', label: 'English' }, { id: 'ru', label: 'Русский' }];
+export default function SettingsScreen() {
+  const { t } = useTranslation(); const settings = useTracked((s) => s.settings); const setSettings = useTracked((s) => s.setSettings); const clearRecent = useTracked((s) => s.clearRecent); const clearData = useTracked((s) => s.clearData); const colors = useColors();
+  return <ScreenMotion><SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}><ScrollView contentContainerStyle={{ padding: 24, gap: 14 }}>
+    <Text style={[s.h1, { color: colors.ink, fontSize: fontSize(32, settings.largeText) }]}>{t('settings')}</Text><Text style={[s.label, { color: colors.muted }]}>{t('language')}</Text>
+    {languages.map((lang) => <Pressable key={lang.id} accessibilityRole="radio" accessibilityState={{ checked: settings.language === lang.id }} onPress={() => setSettings({ language: lang.id })} style={[s.row, { backgroundColor: colors.surface }]}><Text style={[s.text, { color: colors.ink, fontSize: fontSize(15, settings.largeText) }]}>{lang.label}</Text><Text style={[s.text, { color: colors.ink }]}>{settings.language === lang.id ? '✓' : ''}</Text></Pressable>)}
+    <Text style={[s.label, { color: colors.muted }]}>{t('theme')}</Text><View style={s.choices}>{(['light', 'dark', 'system'] as const).map((theme) => <Pressable key={theme} onPress={() => setSettings({ theme })} style={[s.chip, { backgroundColor: settings.theme === theme ? colors.ink : colors.surface }]}><Text style={[s.text, { color: settings.theme === theme ? colors.bg : colors.ink }]}>{t(theme)}</Text></Pressable>)}</View>
+    <Pressable accessibilityRole="switch" accessibilityState={{ checked: settings.largeText }} onPress={() => setSettings({ largeText: !settings.largeText })} style={[s.row, { backgroundColor: colors.surface }]}><Text style={[s.text, { color: colors.ink }]}>{t('largeText')}</Text><Text style={[s.text, { color: colors.ink }]}>{settings.largeText ? '✓' : '○'}</Text></Pressable>
+    <Pressable accessibilityRole="switch" accessibilityState={{ checked: settings.notifications }} onPress={async () => { if (settings.notifications) setSettings({ notifications: false }); else { const permission = await Notifications.requestPermissionsAsync(); setSettings({ notifications: permission.granted }); } }} style={[s.row, { backgroundColor: colors.surface }]}><Text style={[s.text, { color: colors.ink }]}>{t('notifications')}</Text><Text style={[s.text, { color: colors.ink }]}>{settings.notifications ? '✓' : '○'}</Text></Pressable>
+    <Pressable onPress={clearRecent} style={[s.row, { backgroundColor: colors.surface }]}><Text style={[s.text, { color: colors.ink }]}>{t('clearSearch')}</Text></Pressable><Pressable onPress={clearData} style={[s.row, { backgroundColor: colors.surface }]}><Text style={[s.text, { color: colors.ink }]}>{t('clearData')}</Text></Pressable>
+    <Text style={[s.label, { color: colors.muted }]}>{t('about')}</Text><Text style={[s.text, { color: colors.ink }]}>SrbijaVoz koncept · 0.1.0</Text><Text style={[s.text, { color: colors.ink }]}>{t('disclaimer')}</Text><Text style={[s.text, { color: colors.ink }]}>{t('illustrative')}</Text><Pressable accessibilityRole="link" onPress={() => void Linking.openURL('https://www.srbijavoz.rs')}><Text style={[s.link, { color: colors.ink }]}>{t('officialLink')}</Text></Pressable>
+  </ScrollView></SafeAreaView></ScreenMotion>;
+}
+const s = StyleSheet.create({ h1: { fontSize: 32, fontWeight: '700', color: c.ink }, label: { color: c.muted, fontSize: 13, fontWeight: '600', marginTop: 10 }, row: { minHeight: 50, backgroundColor: c.surface, borderRadius: 14, paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, text: { color: c.ink, fontSize: 15 }, choices: { flexDirection: 'row', gap: 8 }, chip: { backgroundColor: c.surface, borderRadius: 16, padding: 12, flex: 1, alignItems: 'center' }, selected: { backgroundColor: c.soft }, link: { color: c.ink, textDecorationLine: 'underline', paddingVertical: 8 } });
