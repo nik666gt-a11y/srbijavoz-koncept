@@ -14,7 +14,9 @@ export default function TabsLayout() {
     <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: colors.accent, tabBarInactiveTintColor: colors.muted,
       tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.divider, height: 64, paddingBottom: 8, paddingTop: 6 } }}>
       <Tabs.Screen name="index" options={{ title: t('search'), tabBarIcon: icon('search') }} />
+      <Tabs.Screen name="now" options={{ title: t('sadaPolazim'), tabBarIcon: icon('navigation') }} />
       <Tabs.Screen name="schedule" options={{ title: t('schedule'), tabBarIcon: icon('clock') }} />
+      <Tabs.Screen name="news" options={{ title: t('news'), tabBarIcon: icon('file-text') }} />
       <Tabs.Screen name="tracked" options={{ title: t('tracked'), tabBarIcon: icon('bookmark') }} />
       <Tabs.Screen name="settings" options={{ title: t('settings'), tabBarIcon: icon('settings') }} />
     </Tabs>

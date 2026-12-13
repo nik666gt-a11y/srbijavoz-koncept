@@ -1,13 +1,39 @@
-import publishedTimetable from './bgvoz-2026-timetable.json';
+import legacyTimetable from './bgvoz-2025-2026-timetable.json';
+import publishedTimetable from './bgvoz-2026-2027-timetable.json';
 
 export type Station = { id: string; name: string; lat: number; lng: number; closedUntil?: string };
 export type TrainType = 'Soko' | 'Regio' | 'InterCity' | 'BG:VOZ';
 export type Status = 'scheduled' | 'onTime' | 'delayed' | 'cancelled';
 export type Stop = { station: Station; time: number; departureTime?: number };
+export type PublishedStop = { stationId: string; time: number; departureTime?: number };
+export type PublishedRun = {
+  number: number;
+  officialTrainId?: string;
+  group: string;
+  stops: PublishedStop[];
+  /** JavaScript weekday indexes: Sunday 0 through Saturday 6. */
+  weekdays?: number[];
+  /** Date-specific non-operation exceptions for this train only. */
+  noServiceDates?: string[];
+  /** Specifically observed service dates that supplement the general weekday pattern. */
+  additionalServiceDates?: string[];
+  officialNote?: string;
+};
+export type PublishedTimetable = { version?: string; validFrom: string; validTo: string; sourceUrl?: string; noServiceDates: string[]; runs: PublishedRun[] };
+export type OfficialTripRef = {
+  trainId: number;
+  fromStationCode: number;
+  toStationCode: number;
+  serviceDate: string;
+};
 export type Trip = {
   id: string; number: number; type: TrainType; from: Station; to: Station;
   depart: number; arrive: number; duration: number;
   status: Status; delay: number; platform?: number; dayOffset: number; stops: Stop[]; publishedSchedule?: boolean;
+  /** False for station-board rows where only the selected-station time is published. */
+  arrivalKnown?: boolean;
+  officialNote?: string;
+  officialRef?: OfficialTripRef;
 };
 
 export type TripFilters = { types: TrainType[]; statuses: Status[]; sort: 'time' | 'duration' };
@@ -84,12 +110,13 @@ export const STATIONS: Station[] = [
   { id: 'lazarevac', name: 'Lazarevac', lat: 44.3838, lng: 20.2542 },
 ];
 
-// Stop sequences transcribed from the published BG:VOZ 2025/2026 timetables.
+// The official 2026/2027 notice confirms these corridors, not every intermediate stop.
+// Intermediate map vertices are legacy network context only; they are not a verified new stop sequence.
 export const BG_VOZ_ROUTES: string[][] = [
-  ['batajnica', 'kamendin', 'zemunpolje', 'altina', 'zemun', 'tosinbunar', 'novibeograd', 'beograd', 'karadjordjevpark', 'vukovspomenik', 'pancevackimost', 'krnjacamost', 'krnjaca', 'sebes', 'ovca'],
+  ['batajnica', 'kamendin', 'zemunpolje', 'altina', 'zemun', 'tosinbunar', 'beograd', 'karadjordjevpark', 'vukovspomenik', 'pancevackimost', 'krnjacamost', 'krnjaca', 'sebes', 'ovca'],
   ['ovca', 'sebes', 'krnjaca', 'krnjacamost', 'pancevackimost', 'vukovspomenik', 'karadjordjevpark', 'beograd', 'rakovica', 'knezevac', 'kijevo', 'resnik'],
-  ['beograd', 'rakovica', 'knezevac', 'kijevo', 'rzanje', 'resnik', 'ripanjkolonija', 'ripanj', 'klenje', 'ripanjtunel', 'remuna', 'ralja', 'sopotkosmajski', 'vlaskopolje', 'mladenovac'],
-  ['beograd', 'pinosava', 'belareka', 'nenadovac', 'barajevo', 'barajevocentar', 'velikiborak', 'leskovackolubarski', 'stepojevac', 'vreoci', 'lazarevac'],
+  ['lazarevac', 'vreoci', 'stepojevac', 'leskovackolubarski', 'velikiborak', 'barajevocentar', 'barajevo', 'belareka', 'resnik', 'kijevo', 'knezevac', 'rakovica', 'beograd', 'karadjordjevpark', 'vukovspomenik', 'pancevackimost', 'krnjacamost', 'krnjaca', 'sebes', 'ovca'],
+  ['lazarevac', 'vreoci', 'stepojevac', 'leskovackolubarski', 'velikiborak', 'barajevocentar', 'barajevo', 'belareka', 'resnik', 'kijevo', 'knezevac', 'rakovica', 'beograd', 'tosinbunar', 'zemun'],
 ];
 
 export const bgVozPathBetween = (fromId: string, toId: string): string[] | undefined => {
@@ -127,24 +154,176 @@ export const bgVozNetworkPath = (fromId: string, toId: string): string[] | undef
   return undefined;
 };
 
-export const BG_VOZ_TIMETABLE_VALID_TO = publishedTimetable.validTo;
-export const BG_VOZ_TIMETABLE_VALID_FROM = publishedTimetable.validFrom;
-export type PublishedStop = { stationId: string; time: number; departureTime?: number };
-export type PublishedRun = { number: number; group: string; stops: PublishedStop[]; weekdays?: number[] };
-export const BG_VOZ_PUBLISHED_RUNS: PublishedRun[] = publishedTimetable.runs;
-const PUBLISHED_STATION_IDS = new Set(BG_VOZ_PUBLISHED_RUNS.flatMap((run) => run.stops.map((stop) => stop.stationId)));
+const BUNDLED_TIMETABLE = publishedTimetable as PublishedTimetable;
+const LEGACY_TIMETABLE = legacyTimetable as PublishedTimetable;
+const BUNDLED_TIMETABLE_VERSION = BUNDLED_TIMETABLE.version ?? '2026/2027 BG:VOZ · provisional 36-date sample';
+const LEGACY_TIMETABLE_VERSION = '2025/2026 BG:VOZ · previous official timetable';
+const OFFICIAL_TIMETABLE_HOSTS = new Set(['srbijavoz.rs', 'www.srbijavoz.rs', 'w3.srbvoz.rs']);
+
+export type PublishedTimetableInfo = { version: string; validFrom: string; validTo: string; provisional: boolean };
+
+export function isTrustedOfficialTimetableSource(sourceUrl: string | undefined): boolean {
+  if (!sourceUrl) return false;
+  try {
+    const parsed = new URL(sourceUrl);
+    return parsed.protocol === 'https:' && OFFICIAL_TIMETABLE_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+function matchesBundledTimetable(next: PublishedTimetable): boolean {
+  return next.validFrom === BUNDLED_TIMETABLE.validFrom
+    && next.validTo === BUNDLED_TIMETABLE.validTo
+    && JSON.stringify(next.noServiceDates) === JSON.stringify(BUNDLED_TIMETABLE.noServiceDates)
+    && JSON.stringify(next.runs) === JSON.stringify(BUNDLED_TIMETABLE.runs);
+}
+
+let activePublishedTimetable: PublishedTimetable = BUNDLED_TIMETABLE;
+export let BG_VOZ_TIMETABLE_VALID_TO = activePublishedTimetable.validTo;
+export let BG_VOZ_TIMETABLE_VALID_FROM = activePublishedTimetable.validFrom;
+export let BG_VOZ_PUBLISHED_RUNS: PublishedRun[] = activePublishedTimetable.runs;
+/** Version of the active 2026/2027 bundle or an accepted official update. */
+export let TIMETABLE_VERSION = BUNDLED_TIMETABLE_VERSION;
+let PUBLISHED_STATION_IDS = new Set(BG_VOZ_PUBLISHED_RUNS.flatMap((run) => run.stops.map((stop) => stop.stationId)));
+const LEGACY_PUBLISHED_STATION_IDS = new Set(LEGACY_TIMETABLE.runs.flatMap((run) => run.stops.map((stop) => stop.stationId)));
+
+function isDateKey(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * Offline storage holds one replacement for the active bundle, not a collection of
+ * timetable eras. Require the same start and a non-shortening end so loading an update
+ * cannot erase supported dates or shadow the separately bundled 2025/2026 archive.
+ */
+export function isCompatiblePublishedTimetableReplacement(validFrom: string, validTo: string): boolean {
+  return isDateKey(validFrom)
+    && isDateKey(validTo)
+    && validFrom === activePublishedTimetable.validFrom
+    && validTo >= activePublishedTimetable.validTo;
+}
+
+function timetableForDate(serviceDate: string): PublishedTimetable | undefined {
+  if (!isDateKey(serviceDate)) return undefined;
+  if (serviceDate >= activePublishedTimetable.validFrom && serviceDate <= activePublishedTimetable.validTo) return activePublishedTimetable;
+  if (serviceDate >= LEGACY_TIMETABLE.validFrom && serviceDate <= LEGACY_TIMETABLE.validTo) return LEGACY_TIMETABLE;
+  return undefined;
+}
+
+function timetableInfo(timetable: PublishedTimetable): PublishedTimetableInfo {
+  const legacy = timetable === LEGACY_TIMETABLE;
+  const version = legacy ? LEGACY_TIMETABLE_VERSION : timetable.version ?? TIMETABLE_VERSION;
+  return {
+    version,
+    validFrom: timetable.validFrom,
+    validTo: timetable.validTo,
+    provisional: !legacy && /provisional/i.test(version),
+  };
+}
+
+/** Resolve the official bundle whose validity covers one local service date. */
+export function getPublishedTimetableInfo(serviceDate: string): PublishedTimetableInfo | null {
+  const timetable = timetableForDate(serviceDate);
+  return timetable ? timetableInfo(timetable) : null;
+}
+
+/** Latest bundled/downloaded schedule metadata, used to explain expired dates. */
+export function getCurrentPublishedTimetableInfo(): PublishedTimetableInfo {
+  return timetableInfo(activePublishedTimetable);
+}
+
+/** Runs from the exact schedule version covering a service date. */
+export function getPublishedBgRuns(serviceDate = serviceDateKey(0)): PublishedRun[] {
+  return timetableForDate(serviceDate)?.runs ?? [];
+}
+
+/** Validate and apply a schedule downloaded from the timetable server. */
+export function setPublishedTimetable(next: PublishedTimetable): boolean {
+  if (!isDateKey(next.validFrom) || !isDateKey(next.validTo) || next.validFrom > next.validTo || !Array.isArray(next.runs) || !Array.isArray(next.noServiceDates)) return false;
+  if (next.noServiceDates.some((date) => !isDateKey(date) || date < next.validFrom || date > next.validTo)) return false;
+  const isBundledSchedule = matchesBundledTimetable(next);
+  const hasVersionedOfficialSource = typeof next.version === 'string'
+    && next.version.trim().length > 0
+    && isTrustedOfficialTimetableSource(next.sourceUrl);
+  if (!isBundledSchedule && !hasVersionedOfficialSource) return false;
+  for (const run of next.runs) {
+    if (!Number.isInteger(run.number) || run.number <= 0 || typeof run.group !== 'string' || !Array.isArray(run.stops) || run.stops.length < 2) return false;
+    if (run.officialTrainId !== undefined && (typeof run.officialTrainId !== 'string' || !run.officialTrainId.trim())) return false;
+    if (run.officialNote !== undefined && typeof run.officialNote !== 'string') return false;
+    if (run.weekdays !== undefined && (!Array.isArray(run.weekdays) || run.weekdays.some((day) => !Number.isInteger(day) || day < 0 || day > 6) || new Set(run.weekdays).size !== run.weekdays.length)) return false;
+    if (run.noServiceDates !== undefined && (!Array.isArray(run.noServiceDates) || run.noServiceDates.some((date) => !isDateKey(date) || date < next.validFrom || date > next.validTo))) return false;
+    if (run.additionalServiceDates !== undefined && (!Array.isArray(run.additionalServiceDates) || run.additionalServiceDates.some((date) => !isDateKey(date) || date < next.validFrom || date > next.validTo))) return false;
+    let previousTime = -1;
+    for (let index = 0; index < run.stops.length; index += 1) {
+      const stop = run.stops[index];
+      const nextStop = run.stops[index + 1];
+      if (!stop || !STATIONS.some((station) => station.id === stop.stationId) || !Number.isFinite(stop.time) || stop.time < 0 || stop.time > 2880 || stop.time < previousTime) return false;
+      if (stop.departureTime !== undefined && (!Number.isFinite(stop.departureTime) || stop.departureTime < stop.time || stop.departureTime > 2880 || (nextStop && stop.departureTime > nextStop.time))) return false;
+      previousTime = stop.time;
+    }
+  }
+  activePublishedTimetable = next;
+  BG_VOZ_TIMETABLE_VALID_FROM = next.validFrom;
+  BG_VOZ_TIMETABLE_VALID_TO = next.validTo;
+  BG_VOZ_PUBLISHED_RUNS = next.runs;
+  PUBLISHED_STATION_IDS = new Set(next.runs.flatMap((run) => run.stops.map((stop) => stop.stationId)));
+  TIMETABLE_VERSION = isBundledSchedule ? BUNDLED_TIMETABLE_VERSION : next.version!;
+  return true;
+}
 export function isPublishedBgPath(fromId: string, toId: string): boolean {
-  return PUBLISHED_STATION_IDS.has(fromId) && PUBLISHED_STATION_IDS.has(toId) && fromId !== toId;
+  if (fromId === toId) return false;
+  return [activePublishedTimetable, LEGACY_TIMETABLE].some((timetable) => timetable.runs.some((run) => {
+    const fromIndex = run.stops.findIndex((stop) => stop.stationId === fromId);
+    return fromIndex >= 0 && run.stops.slice(fromIndex + 1).some((stop) => stop.stationId === toId);
+  }));
 }
 export function isPublishedBgStation(stationId: string): boolean {
-  return PUBLISHED_STATION_IDS.has(stationId);
+  return PUBLISHED_STATION_IDS.has(stationId) || LEGACY_PUBLISHED_STATION_IDS.has(stationId);
 }
+
+/** Scheduled departure-hour buckets for one published run/date (one per hour, not per feed update). */
+export function scheduledServiceHours(trainNumber: number, serviceDate?: string): number[] {
+  const timetable = serviceDate ? timetableForDate(serviceDate) : activePublishedTimetable;
+  const run = timetable?.runs.find((item) => item.number === trainNumber);
+  if (!run || !timetable) return [];
+  if (serviceDate) {
+    if (timetable.noServiceDates.includes(serviceDate) || !isPublishedBgServiceDateValid(serviceDate)) return [];
+    const date = new Date(`${serviceDate}T12:00:00Z`);
+    if (Number.isNaN(date.getTime()) || !isPublishedBgRunDay(run, date)) return [];
+  }
+  return [...new Set(run.stops.map((stop) => {
+    const departure = stop.departureTime ?? stop.time;
+    return Number.isFinite(departure) ? Math.floor(departure / 60) : undefined;
+  }).filter((hour): hour is number => hour !== undefined))].sort((a, b) => a - b);
+}
+
 export function isBgVozStation(stationId: string): boolean {
   return BG_VOZ_ROUTES.some((route) => route.includes(stationId));
 }
+/** Local YYYY-MM-DD service date for a user-selected day offset. */
+export function serviceDateKey(dayOffset: number, now = new Date()): string {
+  if (!Number.isInteger(dayOffset) || Number.isNaN(now.getTime())) return '';
+  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/** Check one local service date against either bundled schedule's inclusive validity range. */
+export function isPublishedBgServiceDateValid(serviceDate: string): boolean {
+  return timetableForDate(serviceDate) !== undefined;
+}
+
+/** The timetable's final day remains valid through the entire local calendar day. */
 export function isPublishedBgTimetableValid(dayOffset: number, now = new Date()): boolean {
-  const travelDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset);
-  return travelDate >= new Date(`${BG_VOZ_TIMETABLE_VALID_FROM}T00:00:00`) && travelDate <= new Date(`${BG_VOZ_TIMETABLE_VALID_TO}T23:59:59`);
+  return isPublishedBgServiceDateValid(serviceDateKey(dayOffset, now));
+}
+
+/** Suppress stale persisted query results once their selected service date is expired. */
+export function filterExpiredTimetableTrips<T>(trips: T[], dayOffset: number, now = new Date()): T[] {
+  return isPublishedBgTimetableValid(dayOffset, now) ? trips : [];
 }
 
 export const stationById = (id: string): Station => STATIONS.find((s) => s.id === id) ?? STATIONS[0];
@@ -184,12 +363,6 @@ export function dayInfo(offset: number, locale = 'sr-Latn') {
   return { dow: weekday, dom: d.getDate(), label: `${label}, ${d.getDate()} ${month}` };
 }
 
-const hash = (s: string) => {
-  let h = 5381;
-  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
-  return h;
-};
-
 const km = (a: Station, b: Station) => {
   const rad = (d: number) => (d * Math.PI) / 180;
   const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
@@ -197,64 +370,36 @@ const km = (a: Station, b: Station) => {
   return 12742 * Math.asin(Math.sqrt(x));
 };
 
-function between(a: Station, b: Station): { s: Station; t: number }[] {
-  const k = Math.cos((a.lat * Math.PI) / 180);
-  const vx = (b.lng - a.lng) * k, vy = b.lat - a.lat, vv = vx * vx + vy * vy;
-  const out: { s: Station; t: number }[] = [];
-  for (const s of STATIONS) {
-    if (s.id === a.id || s.id === b.id) continue;
-    const wx = (s.lng - a.lng) * k, wy = s.lat - a.lat;
-    const t = (wx * vx + wy * vy) / vv;
-    const perp = Math.abs(wx * vy - wy * vx) / Math.sqrt(vv);
-    if (t > 0.1 && t < 0.9 && perp < 0.12) out.push({ s, t });
-  }
-  return out.sort((p, q) => p.t - q.t).slice(0, 4);
-}
-
-const DEPARTS = [330, 430, 560, 725, 915, 1060, 1210];
-
-// Mock podaci: deterministički generisani, ne odgovaraju stvarnom redu vožnje.
+/** Return only journeys backed by the bundled published timetable; unknown routes stay empty. */
 export function generate(fromId: string, toId: string, dayOffset: number, now = new Date()): Trip[] {
-  const from = stationById(fromId), to = stationById(toId);
-  if (isPublishedBgPath(fromId, toId)) return generatePublishedBgVoz(from, to, dayOffset, now);
-  const bgPath = bgVozPathBetween(fromId, toId);
-  if (bgPath || (isBgVozStation(fromId) && isBgVozStation(toId))) return [];
-  const dist = km(from, to) * 1.25;
-  const shift = hash(fromId + toId) % 25;
-  const mid = between(from, to);
-  return DEPARTS.map((base, i) => {
-    const id = `${fromId}~${toId}~${dayOffset}~${i}`;
-    const h = hash(id);
-    const type: TrainType = i % 3 === 0 ? 'Soko' : i % 3 === 1 ? 'InterCity' : 'Regio';
-    const speed = type === 'Soko' ? 95 : type === 'InterCity' ? 80 : 55;
-    const duration = Math.max(15, Math.round((dist / speed) * 60) + 8);
-    const depart = base + shift;
-    const status: Status = h % 17 === 0 ? 'cancelled' : h % 10 >= 7 ? 'delayed' : 'onTime';
-    return {
-      id, number: 7000 + (h % 999), type, from, to, depart, arrive: depart + duration, duration,
-      status, delay: status === 'delayed' ? 5 + (h % 20) : 0, platform: 1 + (h % 6), dayOffset,
-      stops: [
-        { station: from, time: depart },
-        ...mid.map((m) => ({ station: m.s, time: depart + Math.round(m.t * duration) })),
-        { station: to, time: depart + duration },
-      ],
-    };
-  });
+  if (!isPublishedBgPath(fromId, toId)) return [];
+  return generatePublishedBgVoz(stationById(fromId), stationById(toId), dayOffset, now);
 }
 
-function isPublishedBgServiceDay(dayOffset: number, now: Date): boolean {
-  const travelDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset);
-  if (travelDate.getDay() === 0 || travelDate.getDay() === 6) return false;
-  const key = `${travelDate.getFullYear()}-${String(travelDate.getMonth() + 1).padStart(2, '0')}-${String(travelDate.getDate()).padStart(2, '0')}`;
-  return !(publishedTimetable.noServiceDates as string[]).includes(key);
+function isPublishedBgDateAllowed(timetable: PublishedTimetable, date: Date): boolean {
+  const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  return !timetable.noServiceDates.includes(key);
+}
+
+export function isPublishedBgRunDay(run: PublishedRun, date: Date): boolean {
+  if (Number.isNaN(date.getTime())) return false;
+  const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  if (run.noServiceDates?.includes(dateKey)) return false;
+  if (run.additionalServiceDates?.includes(dateKey)) return true;
+  // Explicit per-run weekdays take precedence, including Sunday service. Legacy rows without
+  // day metadata inherit the old timetable's weekday-only rule; new bundles must be explicit.
+  if (run.weekdays) return run.weekdays.includes(date.getDay());
+  return date.getDay() !== 0 && date.getDay() !== 6;
 }
 
 function generatePublishedBgVoz(from: Station, to: Station, dayOffset: number, now: Date): Trip[] {
-  if (!isPublishedBgTimetableValid(dayOffset, now) || !isPublishedBgServiceDay(dayOffset, now)) return [];
+  const serviceDate = serviceDateKey(dayOffset, now);
+  const timetable = timetableForDate(serviceDate);
+  if (!timetable || !isPublishedBgDateAllowed(timetable, new Date(`${serviceDate}T12:00:00`))) return [];
   const travelDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset);
   if (stationClosedNow(from, travelDate) || stationClosedNow(to, travelDate)) return [];
-  return BG_VOZ_PUBLISHED_RUNS.flatMap((run) => {
-    if (run.weekdays && !run.weekdays.includes(travelDate.getDay())) return [];
+  return timetable.runs.flatMap((run) => {
+    if (!isPublishedBgRunDay(run, travelDate)) return [];
     const fromIndex = run.stops.findIndex((stop) => stop.stationId === from.id);
     if (fromIndex < 0) return [];
     const toIndex = run.stops.findIndex((stop, index) => index > fromIndex && stop.stationId === to.id);
@@ -269,23 +414,24 @@ function generatePublishedBgVoz(from: Station, to: Station, dayOffset: number, n
       id: `${from.id}~${to.id}~${dayOffset}~bg${run.number}`, number: run.number, type: 'BG:VOZ' as const,
       from, to, depart: departure, arrive: arrival, duration: arrival - departure,
       status: 'scheduled' as const, delay: 0, dayOffset, stops, publishedSchedule: true,
+      ...(run.officialNote ? { officialNote: run.officialNote } : {}),
     }];
   }).sort((a, b) => a.depart - b.depart || a.number - b.number);
 }
 
-export function tripFromId(id: string): Trip | undefined {
+export function tripFromId(id: string, now = new Date()): Trip | undefined {
   const [f, t, d, i] = id.split('~');
   if (!f || !t || !d || !i) return undefined;
   const indexMatch = /^(?:bg)?(\d+)$/.exec(i);
   if (!indexMatch?.[1]) return undefined;
-  const trips = generate(f, t, Number(d));
+  const trips = generate(f, t, Number(d), now);
   return i.startsWith('bg') ? trips.find((trip) => trip.number === Number(indexMatch[1])) : trips[Number(indexMatch[1])];
 }
 
 export function departuresFrom(stationId: string, nowMin: number): Trip[] {
   if (isBgVozStation(stationId)) {
     if (!isPublishedBgStation(stationId)) return [];
-    const runs = BG_VOZ_PUBLISHED_RUNS.flatMap((run) => {
+    const runs = getPublishedBgRuns().flatMap((run) => {
       const index = run.stops.findIndex((stop) => stop.stationId === stationId);
       const terminal = run.stops.at(-1);
       if (index < 0 || index >= run.stops.length - 1 || !terminal) return [];
@@ -295,16 +441,36 @@ export function departuresFrom(stationId: string, nowMin: number): Trip[] {
     for (const trip of runs) unique.set(`${trip.number}:${trip.depart}`, trip);
     return [...unique.values()].sort((a, b) => a.depart - b.depart).slice(0, 15);
   }
-  const bgDests = BG_VOZ_ROUTES.flatMap((route) => {
-    const index = route.indexOf(stationId);
-    if (index < 0) return [];
-    return [route[index - 1], route[index + 1]].filter((id): id is string => Boolean(id));
-  });
-  const dests = [...new Set([...bgDests, ...STATIONS.filter((s) => s.id !== stationId).slice(0, 8).map((s) => s.id)])].map(stationById);
-  const departures = dests
-    .flatMap((d) => generate(stationId, d.id, 0))
-    .filter((t) => t.depart >= nowMin - 5)
-    .sort((a, b) => a.depart - b.depart)
-    .slice(0, 15);
-  return departures;
+  return [];
+}
+
+// ---------------------------------------------------------------------------
+// Timetable version / offline validity (offline schedule, point 4)
+// ---------------------------------------------------------------------------
+
+/** Human-readable summary for the active schedule; date-specific views use getPublishedTimetableInfo. */
+export const timetableValidityLabel = (): string => `${TIMETABLE_VERSION} · važi ${BG_VOZ_TIMETABLE_VALID_FROM} – ${BG_VOZ_TIMETABLE_VALID_TO}`;
+
+/** Straight-line distance in km (exported for ground-alternative estimates). */
+export function distanceKm(fromId: string, toId: string): number {
+  return km(stationById(fromId), stationById(toId));
+}
+
+/**
+ * Rough ground (bus) travel time between two stations.
+ * Road factor 1.25, average bus speed 35 km/h, +8 min overhead, min 15 min.
+ * This is an estimate for the "alternative transport" card, not a real
+ * transit routing — the UI labels it as such.
+ */
+export function groundMinutesBetween(fromId: string, toId: string): number {
+  const roadKm = distanceKm(fromId, toId) * 1.25;
+  return Math.max(15, Math.round((roadKm / 35) * 60) + 8);
+}
+
+/** "za 12 min" / "polazi sada" / "prošao" countdown text. */
+export function countdownText(departMin: number, nowMin: number): string {
+  const diff = departMin - nowMin;
+  if (diff <= 0) return 'prošao';
+  if (diff <= 1) return 'polazi sada';
+  return `za ${diff} min`;
 }

@@ -253,7 +253,7 @@ for (const start of critical) {
 }
 const graph = { source: 'OpenStreetMap', generatedAt: new Date().toISOString(), osmTimestamp: routes.osm3s?.timestamp_osm_base ?? null, nodes: [...nodesOut.values()], edges: graphEdges };
 const stationFile = { source: 'OpenStreetMap', generatedAt: new Date().toISOString(), stations: stationOut };
-const timetable = JSON.parse(await readFile(resolve(root, 'src/bgvoz-2026-timetable.json'), 'utf8')) as { runs: Array<{ stops: Array<{ stationId: string }> }> };
+const timetable = JSON.parse(await readFile(resolve(root, 'src/bgvoz-2026-2027-timetable.json'), 'utf8')) as { runs: Array<{ stops: Array<{ stationId: string }> }> };
 const appData = await readFile(resolve(root, 'src/data.ts'), 'utf8');
 const appStations = [...appData.matchAll(/\{ id: '([^']+)', name: '([^']+)', lat: ([0-9.]+), lng: ([0-9.]+)/g)].map((match) => ({ id: match[1] ?? '', name: match[2] ?? '', lat: Number(match[3]), lng: Number(match[4]) }));
 const normalizeName = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'dj').toLocaleLowerCase('sr-Latn');

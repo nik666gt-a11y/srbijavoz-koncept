@@ -1,17 +1,31 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { c, fontSize, useColors } from '../src/theme';
-import { bgVozNetworkPath, dayInfo, filterTrips, isPublishedBgPath, isPublishedBgTimetableValid, stationById, stationName, TrainType, Status } from '../src/data';
+import { TIMETABLE_VERSION, bgVozNetworkPath, dayInfo, filterExpiredTimetableTrips, filterTrips, getCurrentPublishedTimetableInfo, getPublishedTimetableInfo, groundMinutesBetween, isPublishedBgStation, isPublishedBgTimetableValid, serviceDateKey, stationById, stationName, TrainType, Status } from '../src/data';
 import { TripCard } from '../src/ui';
 import { useQuery } from '@tanstack/react-query';
-import { trainApi } from '../src/api';
+import { hasServer, trainApi } from '../src/api';
 import { useTranslation } from 'react-i18next';
 import { useTracked } from '../src/store';
 import { ScreenMotion } from '../src/motion';
+import { applyLive, buildAlternative } from '../src/live';
+import { findPublishedTransferOptions, type TransferOption } from '../src/transfers';
+
+function TransferOptionCard({ option, onPress }: { option: TransferOption; onPress: () => void }) {
+  const colors = useColors();
+  const { t, i18n } = useTranslation();
+  return <Pressable accessibilityRole="button" onPress={onPress} style={[s.transfer, { backgroundColor: colors.surface, borderColor: colors.divider }]}>
+    <Text style={[s.replacementTitle, { color: colors.ink }]}>{option.first.number} · {fmtTime(option.first.depart)} → {stationName(option.via, i18n.language)} {fmtTime(option.first.arrive)}</Text>
+    <Text style={[s.transferSlack, { color: option.slackMin < 8 ? colors.warning : colors.success }]}>{t('transferSafe')} · {option.slackMin} min</Text>
+    <Text style={[s.replacementTitle, { color: colors.ink }]}>{option.second.number} · {fmtTime(option.second.depart)} → {stationName(option.second.to, i18n.language)} {fmtTime(option.second.arrive)}</Text>
+  </Pressable>;
+}
+
+const fmtTime = (minutes: number): string => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
 export default function Results() {
   const router = useRouter();
@@ -24,10 +38,28 @@ export default function Results() {
   const [statuses, setStatuses] = useState<Status[]>([]);
   const colors = useColors();
   const largeText = useTracked((state) => state.settings.largeText);
-  const { data: loaded, isLoading, isError, refetch } = useQuery({ queryKey: ['search', p.from, p.to, d], queryFn: () => trainApi.search(p.from, p.to, d) });
-  const trips = useMemo(() => filterTrips(loaded ?? [], { types, statuses, sort }), [loaded, sort, types, statuses]);
-  const usesPublishedTimetable = isPublishedBgPath(p.from, p.to);
+  const feed = useTracked((state) => state.feed);
+  const [clock, setClock] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const now = new Date(clock);
+  const selectedDate = serviceDateKey(d, now);
+  const nowMin = d === 0 ? now.getHours() * 60 + now.getMinutes() : 0;
+  const usesPublishedTimetable = isPublishedBgStation(p.from) && isPublishedBgStation(p.to) && p.from !== p.to;
   const usesBgVozNetwork = bgVozNetworkPath(p.from, p.to) !== undefined;
+  const timetableValid = usesPublishedTimetable && isPublishedBgTimetableValid(d, now);
+  const timetableInfo = getPublishedTimetableInfo(selectedDate) ?? getCurrentPublishedTimetableInfo();
+  const { data: loaded, isLoading, isError, refetch } = useQuery({ queryKey: ['search', p.from, p.to, selectedDate, TIMETABLE_VERSION], queryFn: () => trainApi.search(p.from, p.to, d) });
+  const visibleLoaded = usesPublishedTimetable ? filterExpiredTimetableTrips(loaded ?? [], d, now) : loaded ?? [];
+  const enriched = useMemo(() => applyLive(visibleLoaded, feed.updates), [visibleLoaded, feed.updates]);
+  const trips = useMemo(() => filterTrips(enriched, { types, statuses, sort }), [enriched, sort, types, statuses]);
+  const cancelled = useMemo(() => trips.filter((trip) => trip.status === 'cancelled'), [trips]);
+  const hasViableDirectTrip = enriched.some((trip) => trip.status !== 'cancelled');
+  const transferOptions = useMemo(() => timetableValid && !hasViableDirectTrip
+    ? findPublishedTransferOptions(p.from, p.to, d, 5, nowMin, 5, now)
+    : [], [timetableValid, hasViableDirectTrip, p.from, p.to, d, nowMin, selectedDate]);
   return (
     <ScreenMotion><SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
       <View style={s.head}>
@@ -48,14 +80,22 @@ export default function Results() {
         ))}
       </ScrollView>
       <View style={s.sort}><Pressable accessibilityRole="button" onPress={() => setSort('time')}><Text style={[s.sortText, { color: colors.ink }]}>{t('sortTime')}</Text></Pressable><Pressable accessibilityRole="button" onPress={() => setSort('duration')}><Text style={[s.sortText, { color: colors.ink }]}>{t('sortDuration')}</Text></Pressable><Pressable accessibilityRole="button" onPress={() => setFilterOpen(true)}><Text style={[s.sortText, { color: colors.accent }]}>{t('filters')}{types.length + statuses.length ? ` · ${types.length + statuses.length}` : ''}</Text></Pressable></View>
-      <Text style={[s.note, { color: colors.muted }]}>{usesPublishedTimetable ? isPublishedBgTimetableValid(d) ? t('publishedScheduleNote') : t('publishedScheduleExpired') : usesBgVozNetwork ? t('bgBranchScheduleUnavailable') : t('illustrative')}</Text>
-      {isError && loaded && <Text style={[s.offline, { color: colors.warning }]}>{t('noConnection')} · prikazani su sačuvani podaci</Text>}
+      <Text style={[s.note, { color: usesPublishedTimetable && (!timetableValid || timetableInfo.provisional) ? colors.warning : colors.muted }]}>{usesPublishedTimetable ? timetableValid ? t(timetableInfo.provisional ? 'publishedScheduleNote' : 'previousScheduleNote') : t('publishedScheduleExpired', { from: timetableInfo.validFrom, to: timetableInfo.validTo }) : usesBgVozNetwork ? t('bgBranchScheduleUnavailable') : t('scheduleNotLoaded')}</Text>
+      {usesPublishedTimetable && timetableValid && <Text style={[s.note, { color: colors.muted }]}>{t('timetableValidity', { version: timetableInfo.version, from: timetableInfo.validFrom, to: timetableInfo.validTo })}</Text>}
+      <Text style={[s.note, { color: hasServer() && feed.available ? colors.success : colors.warning }]}>{!hasServer() ? t('liveNeedsServer') : feed.available ? t('liveConfigured') : t('liveFeedUnavailable')}</Text>
+      {isError && loaded && (!usesPublishedTimetable || timetableValid) && <Text style={[s.offline, { color: colors.warning }]}>{t('noConnection')} · prikazani su sačuvani podaci</Text>}
       <FlashList
         data={trips}
         keyExtractor={(t) => t.id}
         contentContainerStyle={{ padding: 24, gap: 12 }}
-        ListEmptyComponent={isLoading ? <Text style={[s.note, { color: colors.muted }]}>Učitavanje…</Text> : isError ? <Pressable onPress={() => void refetch()}><Text style={[s.note, { color: colors.accent }]}>{t('retry')}</Text></Pressable> : <Text style={[s.note, { color: colors.muted }]}>{t('noTrains')}</Text>}
-        renderItem={({ item }) => <TripCard trip={item} onPress={() => router.push(`/trip/${item.id}`)} />}
+        ListHeaderComponent={cancelled.length || transferOptions.length ? <View style={{ gap: 10, marginBottom: 8 }}>{cancelled.map((cancelledTrip) => {
+          const alternative = buildAlternative(enriched, cancelledTrip, groundMinutesBetween(cancelledTrip.from.id, cancelledTrip.to.id), nowMin);
+          const ground = <Text style={[s.altText, { color: colors.ink }]}>{t('groundAlternative', { minutes: alternative.ground.minutes })}</Text>;
+          const next = alternative.nextTrain ? <Pressable accessibilityRole="button" onPress={() => router.push(`/trip/${alternative.nextTrain?.id}`)} style={[s.altLink, { backgroundColor: colors.soft }]}><Text style={[s.altText, { color: colors.ink }]}>{t('nextTrain')} · {alternative.nextTrain.number} · {dayInfo(alternative.nextTrain.dayOffset, i18n.language).label} · {fmtTime(alternative.nextTrain.depart)}</Text></Pressable> : <Text style={[s.altText, { color: colors.muted }]}>{t('noReplacement')}</Text>;
+          return <View key={`alt-${cancelledTrip.id}`} style={[s.replacement, { backgroundColor: colors.surface, borderColor: colors.divider }]}><Text style={[s.replacementTitle, { color: colors.accent }]}>{t('replacementTitle')} · {cancelledTrip.number}</Text>{alternative.ground.groundFirst ? <>{ground}{next}</> : <>{next}{ground}</>}<Text style={[s.note, { color: colors.muted }]}>{t('groundEstimateNote')}</Text></View>;
+        })}{transferOptions.map((option) => <TransferOptionCard key={`${option.first.id}-${option.second.id}`} option={option} onPress={() => router.push({ pathname: '/trip/[id]', params: { id: option.first.id, connection: option.second.id } })} />)}</View> : null}
+        ListEmptyComponent={usesPublishedTimetable && !timetableValid ? null : isLoading ? <Text style={[s.note, { color: colors.muted }]}>{t('loading')}</Text> : isError ? <Pressable onPress={() => void refetch()}><Text style={[s.note, { color: colors.accent }]}>{t('retry')}</Text></Pressable> : <Text style={[s.note, { color: colors.muted }]}>{usesPublishedTimetable ? transferOptions.length ? t('connectionsShown') : t('noTrains') : usesBgVozNetwork ? t('bgBranchScheduleUnavailable') : t('scheduleNotLoaded')}</Text>}
+        renderItem={({ item }) => <TripCard trip={item} onPress={() => router.push(`/trip/${item.id}`)} /> }
       />
       <Modal visible={filterOpen} transparent animationType="slide" onRequestClose={() => setFilterOpen(false)}><View style={s.sheetBackdrop}><View style={[s.sheet, { backgroundColor: colors.surface }]}><View style={s.sheetHead}><Text style={[s.sheetTitle, { color: colors.ink }]}>{t('filters')}</Text><Pressable accessibilityLabel={t('close')} onPress={() => setFilterOpen(false)} style={s.close}><Feather name="x" size={22} color={colors.ink} /></Pressable></View><Text style={[s.filterLabel, { color: colors.muted }]}>{t('trainType')}</Text>{(['Soko', 'InterCity', 'Regio', 'BG:VOZ'] as TrainType[]).map((type) => <Pressable key={type} onPress={() => setTypes((prev) => prev.includes(type) ? prev.filter((x) => x !== type) : [...prev, type])} style={s.filterRow}><Text style={[s.filterText, { color: colors.ink }]}>{type}</Text><Text style={{ color: colors.ink }}>{types.includes(type) ? '✓' : '○'}</Text></Pressable>)}<Text style={[s.filterLabel, { color: colors.muted }]}>{t('status')}</Text>{([{ id: 'scheduled', label: t('scheduled') }, { id: 'onTime', label: t('onTime') }, { id: 'delayed', label: t('late') }, { id: 'cancelled', label: t('cancelled') }] as const).map(({ id, label }) => <Pressable key={id} onPress={() => setStatuses((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])} style={s.filterRow}><Text style={[s.filterText, { color: colors.ink }]}>{label}</Text><Text style={{ color: colors.ink }}>{statuses.includes(id) ? '✓' : '○'}</Text></Pressable>)}<View style={s.sheetActions}><Pressable onPress={() => { setTypes([]); setStatuses([]); }} style={s.reset}><Text style={{ color: colors.ink }}>{t('clear')}</Text></Pressable><Pressable onPress={() => setFilterOpen(false)} style={[s.apply, { backgroundColor: colors.accent }]}><Text style={s.applyText}>{t('showTrains', { count: trips.length })}</Text></Pressable></View></View></View></Modal>
     </SafeAreaView></ScreenMotion>
@@ -73,5 +113,6 @@ const s = StyleSheet.create({
   dom: { fontSize: 22, fontWeight: '700', color: c.ink, fontFamily: 'SpaceGrotesk_700Bold' },
   sort: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 12 }, sortText: { color: c.ink, fontSize: 14, padding: 8 }, note: { color: c.muted, textAlign: 'center', padding: 12, fontSize: 12 },
   offline: { color: c.warning, textAlign: 'center', paddingVertical: 6, fontSize: 13, fontWeight: '600' },
+  replacement: { borderWidth: 1, borderRadius: 18, padding: 14, gap: 8 }, replacementTitle: { fontSize: 15, fontWeight: '700' }, altText: { fontSize: 14, fontWeight: '600' }, altLink: { minHeight: 44, borderRadius: 12, paddingHorizontal: 12, justifyContent: 'center' }, transfer: { borderWidth: 1, borderRadius: 18, padding: 14, gap: 7 }, transferSlack: { fontSize: 12, fontWeight: '700' },
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#00000066' }, sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24 }, sheetHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, sheetTitle: { fontSize: 22, fontWeight: '700' }, close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, filterLabel: { marginTop: 10, marginBottom: 4, fontSize: 13, fontWeight: '600' }, filterRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, filterText: { fontSize: 15 }, sheetActions: { flexDirection: 'row', gap: 12, marginTop: 12 }, reset: { flex: 1, minHeight: 48, justifyContent: 'center', alignItems: 'center', backgroundColor: c.soft, borderRadius: 14 }, apply: { flex: 2, minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 14 }, applyText: { color: '#fff', fontWeight: '600' },
 });

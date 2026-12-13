@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Animated, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { c, fontSize, r, useColors } from './theme';
@@ -8,6 +8,8 @@ import { useTracked } from './store';
 import * as Location from 'expo-location';
 import { useTranslation } from 'react-i18next';
 import { MotionPressable } from './motion';
+import type { EnrichedTrip } from './live';
+import { sourceMark } from './live';
 
 export function StatusBadge({ trip }: { trip: Trip }) {
   const colors = useColors();
@@ -23,25 +25,41 @@ export function StatusBadge({ trip }: { trip: Trip }) {
   return <Text style={{ color: m.col, fontSize: fontSize(13, largeText), fontWeight: '600' }}>{m.label}</Text>;
 }
 
-export function TripCard({ trip, onPress }: { trip: Trip; onPress: () => void }) {
+export function TripCard({ trip, onPress }: { trip: Trip & Partial<Pick<EnrichedTrip, 'live' | 'source' | 'sourceTime'>>; onPress: () => void }) {
   const colors = useColors();
   const largeText = useTracked((state) => state.settings.largeText);
   const { t } = useTranslation();
+  const pulse = useRef(new Animated.Value(0)).current;
+  const lastPlatform = useRef<number | undefined>(trip.live?.platform ?? trip.platform);
+  const currentPlatform = trip.live?.platform ?? trip.platform;
+  useEffect(() => {
+    if (lastPlatform.current !== undefined && currentPlatform !== undefined && lastPlatform.current !== currentPlatform) {
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 180, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 500, useNativeDriver: true }),
+      ]).start();
+    }
+    lastPlatform.current = currentPlatform;
+  }, [currentPlatform, pulse]);
+  const source = trip.source ? sourceMark(trip as EnrichedTrip) : t('sourceSchedule');
   return (
-    <MotionPressable onPress={onPress} accessibilityRole="button" style={[s.card, { backgroundColor: colors.surface }]}>
-      <View style={s.row}>
-        <Text style={[s.time, { color: colors.ink, fontSize: fontSize(28, largeText) }]}>{fmt(trip.depart)}</Text>
-        <View style={s.line}><View style={s.dot} /></View>
-        <Text style={[s.time, { color: colors.ink, fontSize: fontSize(28, largeText) }]}>{fmt(trip.arrive)}</Text>
-      </View>
-      <View style={[s.row, { marginTop: 12 }]}>
-        <Text style={[s.sub, { color: colors.muted, fontSize: fontSize(14, largeText) }]}>{dur(trip.duration)} · {t('direct')}</Text>
-      </View>
-      <View style={[s.row, { marginTop: 8 }]}>
-        <View style={[s.pill, { backgroundColor: colors.soft }]}><Text style={[s.pillT, { color: colors.ink }]}>{trip.type} {trip.number}</Text></View>
-        <StatusBadge trip={trip} />
-      </View>
-    </MotionPressable>
+    <Animated.View style={{ opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.62] }) }}>
+      <MotionPressable onPress={onPress} accessibilityRole="button" style={[s.card, { backgroundColor: colors.surface, borderLeftWidth: trip.status === 'cancelled' ? 4 : 0, borderLeftColor: colors.accent }]}>
+        <View style={s.row}>
+          <View style={{ alignItems: 'flex-start' }}><Text style={[s.time, { color: colors.ink, fontSize: fontSize(28, largeText) }]}>{fmt(trip.depart)}</Text><Text style={[s.source, { color: colors.muted }]}>{source}</Text></View>
+          <View style={s.line}><View style={s.dot} /></View>
+          <View style={{ alignItems: 'flex-end' }}><Text style={[s.time, { color: colors.ink, fontSize: fontSize(28, largeText) }]}>{fmt(trip.arrive)}</Text><Text style={[s.source, { color: colors.muted }]}>{trip.platform ? t('platform', { number: trip.platform }) : ' '}</Text></View>
+        </View>
+        <View style={[s.row, { marginTop: 8 }]}>
+          <Text style={[s.sub, { color: colors.muted, fontSize: fontSize(14, largeText) }]}>{dur(trip.duration)} · {t('direct')}</Text>
+        </View>
+        <View style={[s.row, { marginTop: 8 }]}>
+          <View style={[s.pill, { backgroundColor: colors.soft }]}><Text style={[s.pillT, { color: colors.ink }]}>{trip.type} {trip.number}</Text></View>
+          <StatusBadge trip={trip} />
+        </View>
+        {trip.live?.reason ? <Text style={[s.liveReason, { color: trip.status === 'cancelled' ? colors.accent : colors.muted }]}>{trip.live.reason}</Text> : null}
+      </MotionPressable>
+    </Animated.View>
   );
 }
 
@@ -114,6 +132,8 @@ const s = StyleSheet.create({
   line: { flex: 1, height: 2, backgroundColor: c.divider, marginHorizontal: 12, justifyContent: 'center', alignItems: 'center' },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.accent },
   sub: { fontSize: 14, color: c.muted },
+  source: { fontSize: 10, lineHeight: 13, marginTop: 1 },
+  liveReason: { fontSize: 12, lineHeight: 17, fontWeight: '500', marginTop: 8 },
   pill: { backgroundColor: c.soft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
   pillT: { fontSize: 12, fontWeight: '600', color: c.ink },
   field: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 64, paddingHorizontal: 4 },

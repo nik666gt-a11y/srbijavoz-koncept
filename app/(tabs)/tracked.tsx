@@ -1,10 +1,10 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { c, useColors } from '../../src/theme';
-import { Trip, tripFromId } from '../../src/data';
+import { Trip, getPublishedTimetableInfo, isPublishedBgStation, serviceDateKey, tripFromId } from '../../src/data';
 import { TripCard } from '../../src/ui';
 import { useTracked } from '../../src/store';
 import { useTranslation } from 'react-i18next';
@@ -13,9 +13,27 @@ import { ScreenMotion } from '../../src/motion';
 export default function Tracked() {
   const router = useRouter();
   const ids = useTracked((s) => s.tracked);
+  const timetable = useTracked((s) => s.timetable);
   const colors = useColors();
   const { t } = useTranslation();
-  const trips = ids.map(tripFromId).filter((t): t is Trip => !!t && t.dayOffset >= 0);
+  const [clock, setClock] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const now = new Date(clock);
+  const trips = ids.map((tripId) => tripFromId(tripId, now)).filter((t): t is Trip => !!t && t.dayOffset >= 0);
+  const expiredTrackedServiceDate = ids.flatMap((tripId) => {
+    const [fromId, toId, dayPart] = tripId.split('~');
+    if (!fromId || !toId || !isPublishedBgStation(fromId) || !isPublishedBgStation(toId) || !/^\d+$/.test(dayPart ?? '')) return [];
+    const dayOffset = Number(dayPart);
+    if (!Number.isSafeInteger(dayOffset)) return [];
+    const serviceDate = serviceDateKey(dayOffset, now);
+    return getPublishedTimetableInfo(serviceDate) ? [] : [serviceDate];
+  })[0];
+  const expiredScheduleMessage = expiredTrackedServiceDate
+    ? t('publishedScheduleExpired', { from: timetable.validFrom, to: timetable.validTo })
+    : null;
   return (
     <ScreenMotion><SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
       <Text style={[s.h1, { color: colors.ink }]}>{t('tracked')}</Text>
@@ -23,7 +41,8 @@ export default function Tracked() {
         data={trips}
         keyExtractor={(t) => t.id}
         contentContainerStyle={{ padding: 24, gap: 12 }}
-        ListEmptyComponent={<View><Text style={[s.empty, { color: colors.muted }]}>{t('trackingEmpty')}</Text><Pressable accessibilityRole="button" onPress={() => router.push('/')} style={s.button}><Text style={s.buttonText}>{t('find')}</Text></Pressable></View>}
+        ListHeaderComponent={expiredScheduleMessage && trips.length > 0 ? <Text style={[s.note, { color: colors.warning }]}>{expiredScheduleMessage}</Text> : null}
+        ListEmptyComponent={<View><Text style={[s.empty, { color: expiredScheduleMessage ? colors.warning : colors.muted }]}>{expiredScheduleMessage ?? t('trackingEmpty')}</Text><Pressable accessibilityRole="button" onPress={() => router.push('/')} style={s.button}><Text style={s.buttonText}>{t('find')}</Text></Pressable></View>}
         ListFooterComponent={<Text style={[s.note, { color: colors.muted }]}>{t('disclaimer')}</Text>}
         renderItem={({ item }) => <TripCard trip={item} onPress={() => router.push(`/trip/${item.id}`)} />}
       />

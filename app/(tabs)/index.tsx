@@ -17,16 +17,20 @@ const ROUTES: [string, string, string][] = [
 
 export default function Home() {
   const router = useRouter();
-  const [from, setFrom] = useState('beograd');
-  const [to, setTo] = useState('novisad');
-  const [day, setDay] = useState(0);
+  const from = useTracked((s) => s.search.from);
+  const to = useTracked((s) => s.search.to);
+  const day = useTracked((s) => s.search.day);
+  const setSearch = useTracked((s) => s.setSearch);
+  const setFrom = (value: string) => setSearch({ from: value });
+  const setTo = (value: string) => setSearch({ to: value });
+  const setDay = (value: number) => setSearch({ day: value });
   const [dateOpen, setDateOpen] = useState(false);
   const colors = useColors();
   const largeText = useTracked((s) => s.settings.largeText);
-  const recents = useTracked((s) => s.recent); const addRecent = useTracked((s) => s.addRecent); const { t, i18n } = useTranslation();
+  const recents = useTracked((s) => s.recent); const addRecent = useTracked((s) => s.addRecent); const quick = useTracked((s) => s.quick); const setQuick = useTracked((s) => s.setQuick); const { t, i18n } = useTranslation();
   const same = from === to;
   const bgVozStationIds = [...new Set(BG_VOZ_ROUTES.flat())];
-  const go = (f: string, t: string) => { addRecent(f, t, day); router.push({ pathname: '/results', params: { from: f, to: t, day: String(day) } }); };
+  const go = (f: string, t: string) => { setSearch({ from: f, to: t, day }); addRecent(f, t, day); router.push({ pathname: '/results', params: { from: f, to: t, day: String(day) } }); };
 
   return (
     <ScreenMotion><SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
@@ -56,6 +60,15 @@ export default function Home() {
           <Pressable disabled={same} onPress={() => go(from, to)} style={[s.btn, same && { opacity: 0.4 }]}>
             <Text style={s.btnT}>{t('find')}</Text>
           </Pressable>
+        </View>
+        <Text style={[s.cap, { color: colors.muted }]}>{t('homeChip')} / {t('workChip')}</Text>
+        <View style={s.chips}>
+          {(['home', 'work'] as const).map((kind) => {
+            const saved = quick[kind];
+            const title = kind === 'home' ? t('homeChip') : t('workChip');
+            const routeText = saved ? `${stationName(stationById(saved.from), i18n.language)} – ${stationName(stationById(saved.to), i18n.language)}` : title;
+            return <Pressable key={kind} accessibilityRole="button" onPress={() => saved ? go(saved.from, saved.to) : setQuick(kind, { from, to })} onLongPress={() => setQuick(kind, { from, to })} style={[s.quickChip, { backgroundColor: colors.soft }]}><Text style={[s.quickTitle, { color: colors.ink }]}>{title}</Text><Text style={[s.quickRoute, { color: colors.muted }]}>{saved ? routeText : `${t('setQuickRoute')} +`}</Text></Pressable>;
+          })}
         </View>
         <Text style={[s.cap, { color: colors.muted }]}>{t('frequentRoutes')}</Text>
         <View style={s.chips}>
@@ -99,6 +112,8 @@ const s = StyleSheet.create({
   btnT: { color: '#fff', fontSize: 17, fontWeight: '600' },
   cap: { fontSize: 13, fontWeight: '600', color: c.muted, marginTop: 24, marginBottom: 10 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  quickChip: { minHeight: 58, minWidth: 140, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 9, justifyContent: 'center' },
+  quickTitle: { fontSize: 13, fontWeight: '700' }, quickRoute: { fontSize: 11, marginTop: 2 },
   rc: { height: 40, paddingHorizontal: 14, borderRadius: r.pill, backgroundColor: c.soft, justifyContent: 'center' },
   note: { color: c.muted, fontSize: 12, marginTop: 8 },
   stationList: { color: c.muted, fontSize: 13, lineHeight: 21, marginTop: 8 },

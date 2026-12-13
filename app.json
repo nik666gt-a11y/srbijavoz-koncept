@@ -2,16 +2,11 @@
   "expo": {
     "name": "SrbijaVoz koncept",
     "slug": "srbijavoz-koncept",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "scheme": "srbijavoz",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#F3F0E8"
-    },
     "plugins": [
       "expo-router",
       "expo-notifications",
@@ -24,27 +19,57 @@
       [
         "expo-calendar",
         {
-          "calendarPermission": "Dozvolite pristup kalendaru da dodate polazak voza.",
-          "writeOnlyCalendarPermission": "Dozvolite dodavanje polaska voza u kalendar."
+          "calendarPermission": "Dozvolite dodavanje polaska voza u kalendar.",
+          "writeOnlyCalendarPermission": "Dozvolite samo dodavanje polaska voza u kalendar.",
+          "writeOnlyAccess": true
+        }
+      ],
+      "expo-background-task",
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "NextTrain",
+              "label": "SrbijaVoz · sledeći voz",
+              "minWidth": "250dp",
+              "minHeight": "120dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "description": "Odbrojavanje do sledećeg voza na izabranoj stanici.",
+              "previewImage": "./assets/widget-preview/next-train.png",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#F3F0E8"
         }
       ]
     ],
     "android": {
       "package": "rs.srbijavoz.koncept",
-      "versionCode": 1,
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0E2142"
       },
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.READ_CALENDAR",
-        "android.permission.WRITE_CALENDAR"
+        "android.permission.ACCESS_FINE_LOCATION"
+      ],
+      "blockedPermissions": [
+        "android.permission.READ_CALENDAR"
       ]
     },
     "ios": {
-      "bundleIdentifier": "rs.srbijavoz.koncept"
+      "bundleIdentifier": "rs.srbijavoz.koncept",
+      "buildNumber": "2"
     },
     "extra": {
       "router": {
@@ -52,6 +77,7 @@
           "web": true
         }
       },
+      "serverUrl": "https://tiny-hall-6a5a.nik666gt.workers.dev",
       "eas": {
         "projectId": "c9c716e7-6861-45b2-bafb-d94ff336dc10"
       }

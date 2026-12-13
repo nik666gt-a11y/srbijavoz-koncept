@@ -1,0 +1,21 @@
+{
+  // Run `npx wrangler deploy` from the server/ directory.
+  // Create a namespace with `npx wrangler kv namespace create SRBIJAVOZ_KV`
+  // and replace the placeholder below with the returned production namespace ID.
+  "name": "tiny-hall-6a5a",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-12",
+  "workers_dev": true,
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  "kv_namespaces": [
+    {
+      "binding": "SRBIJAVOZ_KV",
+      "id": "f3bccd4ccebc40ddaf2e416103d500e4"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
