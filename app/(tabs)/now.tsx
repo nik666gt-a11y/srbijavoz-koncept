@@ -3,13 +3,13 @@ import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWind
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import * as Location from 'expo-location';
 import { ScreenMotion } from '../../src/motion';
 import { useColors, fontSize, r } from '../../src/theme';
-import { TIMETABLE_VERSION, getCurrentPublishedTimetableInfo, getPublishedTimetableInfo, isBgVozStation, isPublishedBgStation, isPublishedBgTimetableValid, nearestStation, serviceDateKey, stationById, stationName, fmt } from '../../src/data';
+import { TIMETABLE_VERSION, getCurrentPublishedTimetableInfo, getPublishedTimetableInfo, isBgVozStation, isPublishedBgStation, isPublishedBgTimetableValid, serviceDateKey, stationById, stationName, fmt } from '../../src/data';
 import { hasServer, trainApi } from '../../src/api';
 import { applyLive, countdownMin, nowFraction, type LiveUpdate } from '../../src/live';
-import { TripCard } from '../../src/ui';
+import { StationPickerModal, TripCard } from '../../src/ui';
+import { locateNearestStation } from '../../src/station-location';
 import { useTracked } from '../../src/store';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -32,6 +32,7 @@ export default function NowDepartures() {
   const feed = useTracked((s) => s.feed);
   const updates = feed.updates;
   const [stationId, setStationId] = useState(initialStation);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [locating, setLocating] = useState(false);
   const [clock, setClock] = useState(Date.now());
   const [layoutWidth, setLayoutWidth] = useState(Math.max(0, width - 48));
@@ -113,17 +114,18 @@ export default function NowDepartures() {
   const locate = async (): Promise<void> => {
     setLocating(true);
     try {
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (!permission.granted) {
+      const result = await locateNearestStation();
+      if (result.status === 'denied') {
         Alert.alert(t('locationPermissionTitle'), t('locationPermissionBody'));
         return;
       }
-      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      const station = nearestStation(position.coords.latitude, position.coords.longitude);
-      setStationId(station.id);
-      addRecentStation(station.id);
-    } catch {
-      Alert.alert(t('locationErrorTitle'), t('locationErrorBody'));
+      if (result.status === 'error') {
+        Alert.alert(t('locationErrorTitle'), t('locationErrorBody'));
+        return;
+      }
+      setStationId(result.station.id);
+      addRecentStation(result.station.id);
+      if (!result.precise) Alert.alert(t('locationApproximateTitle'), t('locationApproximateBody'));
     } finally {
       setLocating(false);
     }
@@ -149,9 +151,18 @@ export default function NowDepartures() {
         <Text style={[s.h1, { color: colors.ink, fontSize: fontSize(32, settings.largeText) }]}>{t('sadaPolazim')}</Text>
         <Text style={[s.intro, { color: colors.muted }]}>{t('nearestDepartures')}</Text>
         <View style={[s.station, { backgroundColor: colors.surface }]}>
-          <View style={{ flex: 1 }}><Text style={[s.label, { color: colors.muted }]}>{t('station')}</Text><Text style={[s.stationName, { color: colors.ink, fontSize: fontSize(20, settings.largeText) }]}>{stationName(stationById(stationId), i18n.language)}</Text></View>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${t('station')}: ${stationName(stationById(stationId), i18n.language)}`} onPress={() => setPickerOpen(true)} style={s.stationMain}>
+            <View style={{ flex: 1 }}>
+              <Text style={[s.label, { color: colors.muted }]}>{t('station')}</Text>
+              <View style={s.stationRow}>
+                <Text style={[s.stationName, { color: colors.ink, fontSize: fontSize(20, settings.largeText) }]}>{stationName(stationById(stationId), i18n.language)}</Text>
+                <Feather name="chevron-down" size={18} color={colors.muted} />
+              </View>
+            </View>
+          </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={t('locateStation')} onPress={() => void locate()} disabled={locating} style={[s.locate, { backgroundColor: colors.soft }]}><Feather name="crosshair" size={18} color={colors.ink} /><Text style={[s.locateText, { color: colors.ink }]}>{locating ? t('findingLocation') : t('locateStation')}</Text></Pressable>
         </View>
+        <StationPickerModal visible={pickerOpen} onClose={() => setPickerOpen(false)} onChange={setStationId} />
         <Text style={[s.serverNote, { color: liveStatusColor }]}>{liveStatusText}</Text>
         <Text style={[s.serverNote, { color: timetableInfoColor }]}>{timetableInfo}</Text>
         {isPublishedBgStation(stationId) && timetableValid && <Text style={[s.serverNote, { color: colors.warning }]}>{t(currentTimetableInfo.provisional ? 'publishedScheduleNote' : 'previousScheduleNote')}</Text>}
@@ -199,6 +210,8 @@ const s = StyleSheet.create({
   container: { padding: 24, paddingBottom: 36, gap: 12 },
   h1: { fontSize: 32, fontWeight: '700', fontFamily: 'SpaceGrotesk_700Bold' }, intro: { fontSize: 14, marginTop: -8 },
   station: { minHeight: 86, borderRadius: r.card, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stationMain: { flex: 1, minHeight: 46, justifyContent: 'center' },
+  stationRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   label: { fontSize: 12 }, stationName: { fontSize: 20, fontWeight: '700', marginTop: 4 },
   locate: { minHeight: 46, maxWidth: 154, borderRadius: 14, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 }, locateText: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
   serverNote: { fontSize: 12, lineHeight: 17 }, timeline: { height: 52, borderRadius: 14, paddingHorizontal: 12, justifyContent: 'flex-end', paddingBottom: 8 }, timelineLabel: { fontSize: 10, fontWeight: '800', marginBottom: 3 }, scale: { height: 2, width: '100%' }, marker: { position: 'absolute', bottom: 6, width: 3, height: 22, borderRadius: 2 }, scaleLabels: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 3, fontSize: 10 },

@@ -3,9 +3,9 @@ import { Alert, Animated, FlatList, Modal, Pressable, StyleSheet, Text, TextInpu
 import { Feather } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { c, fontSize, r, useColors } from './theme';
-import { nearestStation, STATIONS, Trip, dur, fmt, norm, stationById, stationClosedNow, stationName } from './data';
+import { STATIONS, Trip, dur, fmt, norm, stationById, stationClosedNow, stationName } from './data';
 import { useTracked } from './store';
-import * as Location from 'expo-location';
+import { locateNearestStation } from './station-location';
 import { useTranslation } from 'react-i18next';
 import { MotionPressable } from './motion';
 import type { EnrichedTrip } from './live';
@@ -63,11 +63,10 @@ export function TripCard({ trip, onPress }: { trip: Trip & Partial<Pick<Enriched
   );
 }
 
-export function StationField({ label, value, onChange, accent }: {
-  label: string; value: string; onChange: (id: string) => void; accent?: boolean;
+export function StationPickerModal({ visible, onClose, onChange }: {
+  visible: boolean; onClose: () => void; onChange: (id: string) => void;
 }) {
   const colors = useColors();
-  const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [locating, setLocating] = useState(false);
   const { t, i18n } = useTranslation();
@@ -76,51 +75,63 @@ export function StationField({ label, value, onChange, accent }: {
   const largeText = useTracked((state) => state.settings.largeText);
   const filtered = useMemo(() => STATIONS.filter((x) => norm(x.name).includes(norm(q))), [q]);
   const list = useMemo(() => q ? filtered : [...recentStations.map((id) => STATIONS.find((station) => station.id === id)).filter((station): station is (typeof STATIONS)[number] => station !== undefined), ...filtered.filter((station) => !recentStations.includes(station.id))], [q, filtered, recentStations]);
+  const close = () => { setQ(''); onClose(); };
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={close}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
+        <View style={s.mh}>
+          <TextInput autoFocus placeholder={t('stationSearch')} placeholderTextColor={colors.muted} value={q} onChangeText={setQ} style={[s.input, { backgroundColor: colors.surface, color: colors.ink }]} />
+          <Pressable onPress={close} accessibilityLabel={t('close')} style={s.x}>
+            <Feather name="x" size={24} color={colors.ink} />
+          </Pressable>
+        </View>
+        <Pressable disabled={locating} accessibilityRole="button" onPress={async () => {
+          setLocating(true);
+          try {
+            const result = await locateNearestStation();
+            if (result.status === 'denied') { Alert.alert(t('locationPermissionTitle'), t('locationPermissionBody')); return; }
+            if (result.status === 'error') { Alert.alert(t('locationErrorTitle'), t('locationErrorBody')); return; }
+            addRecentStation(result.station.id);
+            onChange(result.station.id);
+            close();
+            if (!result.precise) Alert.alert(t('locationApproximateTitle'), t('locationApproximateBody'));
+          } finally { setLocating(false); }
+        }} style={[s.nearest, { backgroundColor: colors.soft }]}><Feather name="crosshair" size={18} color={colors.ink} /><Text style={[s.nearestText, { color: colors.ink }]}>{locating ? t('findingLocation') : t('nearestStation')}</Text></Pressable>
+        {!q && recentStations.length > 0 && <Text style={[s.recentTitle, { color: colors.muted }]}>{t('recentStations')}</Text>}
+        <FlatList
+          data={list}
+          keyExtractor={(x) => x.id}
+          keyboardShouldPersistTaps="handled"
+          renderItem={({ item }) => (
+            <Pressable onPress={() => { if (stationClosedNow(item)) { Alert.alert(t('stationClosed'), t('stationClosedNotice')); return; } addRecentStation(item.id); onChange(item.id); close(); }} style={[s.item, { borderBottomColor: colors.divider }]}>
+              <Feather name="map-pin" size={18} color={colors.muted} />
+              <View style={{ flex: 1 }}><Text style={[s.itemT, { color: colors.ink, fontSize: fontSize(16, largeText) }]}>{stationName(item, i18n.language)}</Text>{stationClosedNow(item) && <Text style={{ color: colors.warning, fontSize: 12 }}>{t('stationClosed')}</Text>}</View>
+            </Pressable>
+          )}
+        />
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+export function StationField({ label, value, onChange, accent }: {
+  label: string; value: string; onChange: (id: string) => void; accent?: boolean;
+}) {
+  const colors = useColors();
+  const [open, setOpen] = useState(false);
+  const { t, i18n } = useTranslation();
+  const largeText = useTracked((state) => state.settings.largeText);
   return (
     <>
-      <MotionPressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={`${label}: ${stationById(value).name}`} style={[s.field, { backgroundColor: colors.surface }]}>
+      <MotionPressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={`${label}: ${stationName(stationById(value), i18n.language)}`} style={[s.field, { backgroundColor: colors.surface }]}>
         <View style={[s.mark, accent ? { backgroundColor: colors.accent } : { borderWidth: 3, borderColor: colors.ink }]} />
         <View style={{ flex: 1 }}>
           <Text style={[s.fl, { color: colors.muted }]}>{label}</Text>
           <Text style={[s.fv, { color: colors.ink, fontSize: fontSize(17, largeText) }]}>{stationName(stationById(value), i18n.language)}</Text>
         </View>
+        <Feather name="chevron-down" size={20} color={colors.muted} />
       </MotionPressable>
-      <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
-          <View style={s.mh}>
-            <TextInput autoFocus placeholder={t('stationSearch')} placeholderTextColor={colors.muted} value={q} onChangeText={setQ} style={[s.input, { backgroundColor: colors.surface, color: colors.ink }]} />
-            <Pressable onPress={() => setOpen(false)} accessibilityLabel={t('close')} style={s.x}>
-              <Feather name="x" size={24} color={colors.ink} />
-            </Pressable>
-          </View>
-          <Pressable disabled={locating} accessibilityRole="button" onPress={async () => {
-            setLocating(true);
-            try {
-              const permission = await Location.requestForegroundPermissionsAsync();
-              if (!permission.granted) { Alert.alert(t('locationPermissionTitle'), t('locationPermissionBody')); return; }
-              const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-              const nearest = nearestStation(position.coords.latitude, position.coords.longitude);
-              addRecentStation(nearest.id);
-              onChange(nearest.id);
-              setOpen(false);
-              setQ('');
-            } catch { Alert.alert(t('locationErrorTitle'), t('locationErrorBody')); }
-            finally { setLocating(false); }
-          }} style={[s.nearest, { backgroundColor: colors.soft }]}><Feather name="crosshair" size={18} color={colors.ink} /><Text style={[s.nearestText, { color: colors.ink }]}>{locating ? t('findingLocation') : t('nearestStation')}</Text></Pressable>
-          {!q && recentStations.length > 0 && <Text style={[s.recentTitle, { color: colors.muted }]}>{t('recentStations')}</Text>}
-          <FlatList
-            data={list}
-            keyExtractor={(x) => x.id}
-            keyboardShouldPersistTaps="handled"
-            renderItem={({ item }) => (
-              <Pressable onPress={() => { if (stationClosedNow(item)) { Alert.alert(t('stationClosed'), t('stationClosedNotice')); return; } addRecentStation(item.id); onChange(item.id); setOpen(false); setQ(''); }} style={[s.item, { borderBottomColor: colors.divider }]}>
-                <Feather name="map-pin" size={18} color={colors.muted} />
-                <View style={{ flex: 1 }}><Text style={[s.itemT, { color: colors.ink }]}>{stationName(item, i18n.language)}</Text>{stationClosedNow(item) && <Text style={{ color: colors.warning, fontSize: 12 }}>{t('stationClosed')}</Text>}</View>
-              </Pressable>
-            )}
-          />
-        </SafeAreaView>
-      </Modal>
+      <StationPickerModal visible={open} onClose={() => setOpen(false)} onChange={onChange} />
     </>
   );
 }

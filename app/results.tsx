@@ -71,7 +71,7 @@ export default function Results() {
           <Text style={[s.sub, { color: colors.muted }]}>{dayInfo(d, i18n.language).label}</Text>
         </View>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.stripScroll} contentContainerStyle={s.strip}>
         {Array.from({ length: 30 }, (_, o) => (
           <Pressable key={o} onPress={() => setD(o)} style={[s.day, { backgroundColor: colors.surface }, d === o && { backgroundColor: colors.ink }]}>
             <Text style={[s.dow, { color: colors.muted }, d === o && { color: colors.bg }]}>{dayInfo(o, i18n.language).dow}</Text>
@@ -107,6 +107,7 @@ const s = StyleSheet.create({
   back: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 18, fontWeight: '700', color: c.ink, fontFamily: 'SpaceGrotesk_700Bold' },
   sub: { fontSize: 13, color: c.muted },
+  stripScroll: { flexGrow: 0, flexShrink: 0 },
   strip: { flexDirection: 'row', gap: 6, paddingHorizontal: 24, paddingTop: 20 },
   day: { width: 60, height: 72, borderRadius: 16, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
   dow: { fontSize: 12, color: c.muted },

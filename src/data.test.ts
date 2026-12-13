@@ -47,6 +47,13 @@ describe('mock timetable helpers', () => {
     if (beograd) expect(nearestStation(beograd.lat, beograd.lng).id).toBe('beograd');
   });
 
+  it('distinguishes Kneževac from Rakovica using verified station coordinates', () => {
+    // A point next to the Kneževac halt must not resolve to Rakovica ~1.8 km north.
+    expect(nearestStation(44.7306, 20.4322).id).toBe('knezevac');
+    expect(nearestStation(44.7468, 20.4451).id).toBe('rakovica');
+    expect(nearestStation(44.7285, 20.4335).id).toBe('knezevac');
+  });
+
   it('uses the official provisional 2026/2027 stop sequence and times', () => {
     const path = bgVozPathBetween('batajnica', 'ovca');
     expect(path?.[0]).toBe('batajnica');
