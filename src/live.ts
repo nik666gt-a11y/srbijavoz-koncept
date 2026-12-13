@@ -1,4 +1,4 @@
-import type { Trip } from './data';
+import { serviceDateKey, type Trip } from './data';
 
 /**
  * Live feed adapter.
@@ -20,6 +20,8 @@ export type LiveUpdate = {
   status?: LiveStatus;
   delayMin?: number;
   platform?: number;
+  /** Local service date (YYYY-MM-DD) the notice applies to, when known. */
+  serviceDate?: string;
 };
 
 export type DataSource = 'feed' | 'schedule';
@@ -96,12 +98,15 @@ export function parseFeed(json: unknown): LiveUpdate[] {
       : platformText?.[1]
         ? Number(platformText[1])
         : undefined;
+    const serviceDateRaw = entry.serviceDate ?? entry.service_date;
+    const serviceDate = typeof serviceDateRaw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(serviceDateRaw) ? serviceDateRaw : undefined;
     out.push({
       trainNumber,
       publishedAt,
       ...(status ? { status } : {}),
       ...(delayMin !== undefined ? { delayMin } : {}),
       ...(platform !== undefined ? { platform } : {}),
+      ...(serviceDate ? { serviceDate } : {}),
       ...(reason ? { reason } : {}),
     });
   }
@@ -137,10 +142,23 @@ export function indexFeed(updates: LiveUpdate[]): Map<number, LiveUpdate> {
  * - platform override when present
  * Trips without an update keep their scheduled status and source 'schedule'.
  */
-export function applyLive(trips: Trip[], updates: LiveUpdate[]): EnrichedTrip[] {
-  const byNumber = indexFeed(updates);
+export function applyLive(trips: Trip[], updates: LiveUpdate[], now = new Date()): EnrichedTrip[] {
+  const byNumber = new Map<number, LiveUpdate[]>();
+  for (const update of updates) {
+    const list = byNumber.get(update.trainNumber);
+    if (list) list.push(update);
+    else byNumber.set(update.trainNumber, [update]);
+  }
   return trips.map((trip) => {
-    const live = byNumber.get(trip.number);
+    const tripDate = serviceDateKey(trip.dayOffset, now);
+    // Dated official notices apply only to the service date they mention, so
+    // yesterday's cancellation cannot cancel today's same-number run.
+    const candidates = (byNumber.get(trip.number) ?? [])
+      .filter((update) => !update.serviceDate || update.serviceDate === tripDate);
+    let live: LiveUpdate | undefined;
+    for (const candidate of candidates) {
+      if (!live || publicationTimestamp(candidate.publishedAt) >= publicationTimestamp(live.publishedAt)) live = candidate;
+    }
     if (!live) return { ...trip, source: 'schedule' as const };
     const status: Trip['status'] =
       live.status === 'cancelled'

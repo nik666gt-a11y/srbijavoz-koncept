@@ -1,4 +1,15 @@
-import { formatNewsDate, parseNewsFeed, parseOfficialRssNews, parseOfficialWordPressNews } from './news';
+import {
+  extractNoticeDelay,
+  extractNoticeServiceDate,
+  extractNoticeTrains,
+  formatNewsDate,
+  infoPostsToLiveUpdates,
+  mergeNewsFeeds,
+  parseNewsFeed,
+  parseOfficialInfoPosts,
+  parseOfficialRssNews,
+  parseOfficialWordPressNews,
+} from './news';
 
 describe('official news payload validation', () => {
   it('accepts sanitized Srbija Voz articles and keeps server freshness metadata', () => {
@@ -112,5 +123,72 @@ describe('official news payload validation', () => {
   it('formats valid publication dates and ignores invalid timestamps', () => {
     expect(formatNewsDate('not-a-date', 'sr-Latn')).toBe('');
     expect(formatNewsDate('2026-12-11T08:39:14Z', 'sr-Latn')).toContain('2026');
+  });
+});
+
+describe('official info_post service notices', () => {
+  const post = (overrides: Record<string, unknown> = {}) => ({
+    id: 41042,
+    date_gmt: '2026-12-12T20:55:04',
+    link: 'https://www.srbvoz.rs/info_post/izmena-organizacije/',
+    title: { rendered: 'Izmena organizacije saobraćaja na relaciji Zaječar-Majdanpek-Zaječar' },
+    content: { rendered: '<p>Vozovi br. 2760 i 2762 koji iz Zaječara za Majdanpek polaze u 06:20 i 14:40 časova, neće saobraćati.</p>' },
+    ...overrides,
+  });
+
+  it('extracts every explicitly named train and ignores dates, times and the BG:VOZ label', () => {
+    expect(extractNoticeTrains('', '<p>Vozovi br. 2760 i 2762 neće saobraćati.</p>')).toEqual([2760, 2762]);
+    expect(extractNoticeTrains('', '<p>Voz br.2741 kasni.</p>')).toEqual([2741]);
+    expect(extractNoticeTrains('', '<p>BG:VOZ 12:07 dana 12.12.2026. Voz br. 8022 neće saobraćati.</p>')).toEqual([8022]);
+    expect(extractNoticeTrains('', '<p>Red vožnje 2026/2027.</p>')).toEqual([]);
+  });
+
+  it('reads explicit delays and service dates without treating the publication date as service date', () => {
+    expect(extractNoticeDelay('Voz kasni u dolasku oko 55 minuta.')).toBe(55);
+    expect(extractNoticeDelay('Očekivano kašnjenje voza je oko 180 minuta.')).toBe(180);
+    expect(extractNoticeServiceDate('dana 12.12.2026. godine', '2026-12-12T10:00:00.000Z')).toBe('2026-12-12');
+    expect(extractNoticeServiceDate('nema datuma', '2026-12-12T10:00:00.000Z')).toBeUndefined();
+  });
+
+  it('parses official notices into classified news articles', () => {
+    const feed = parseOfficialInfoPosts([post()], Date.parse('2026-12-13T08:00:00Z'));
+    expect(feed.items).toEqual([expect.objectContaining({
+      id: 41042,
+      category: 'cancel',
+      trains: [2760, 2762],
+      url: 'https://www.srbvoz.rs/info_post/izmena-organizacije/',
+    })]);
+  });
+
+  it('derives live updates only for notice trains and keeps the stated service date', () => {
+    const feed = parseOfficialInfoPosts([
+      post(),
+      post({
+        id: 41021,
+        date_gmt: '2026-12-12T04:40:34',
+        title: { rendered: 'Kašnjenje međunarodnog voza' },
+        content: { rendered: '<p>Međunarodni voz br. 432 kasni u dolasku oko 55 minuta.</p>' },
+      }),
+    ], Date.parse('2026-12-13T08:00:00Z'));
+    const updates = infoPostsToLiveUpdates(feed.items, Date.parse('2026-12-13T08:00:00Z'), 2 * 24 * 60 * 60_000);
+    expect(updates).toEqual([
+      expect.objectContaining({ trainNumber: 432, status: 'delayed', delayMin: 55 }),
+      expect.objectContaining({ trainNumber: 2760, status: 'cancelled' }),
+      expect.objectContaining({ trainNumber: 2762, status: 'cancelled' }),
+    ]);
+  });
+
+  it('merges regular site news and notices without duplicating the same URL', () => {
+    const notice = parseOfficialInfoPosts([post()], Date.parse('2026-12-13T08:00:00Z'));
+    const site = parseOfficialWordPressNews([{
+      id: 7495,
+      date_gmt: '2026-12-12T20:55:04',
+      link: 'https://srbijavoz.rs/vesti/raspored/',
+      title: { rendered: 'Red vožnje 2026/2027' },
+    }], Date.parse('2026-12-13T08:00:00Z'));
+    const merged = mergeNewsFeeds(site, notice);
+    expect(merged.items).toHaveLength(2);
+    expect(merged.items.map((item) => item.id)).toEqual(expect.arrayContaining([41042, 7495]));
+    expect(merged.available).toBe(true);
   });
 });

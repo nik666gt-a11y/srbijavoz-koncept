@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { ScreenMotion } from '../../src/motion';
 import { c, fontSize, r, useColors } from '../../src/theme';
 import { fetchOfficialNews } from '../../src/api';
-import { formatNewsDate, type NewsFeed } from '../../src/news';
+import { formatNewsDate, type NewsCategory, type NewsFeed } from '../../src/news';
 import { useTracked } from '../../src/store';
 
 const NEWS_KEY = ['official-news'] as const;
@@ -47,6 +47,14 @@ export default function OfficialNews() {
   const openArticle = (url: string): void => {
     void Linking.openURL(url).catch(() => Alert.alert(t('news'), t('newsUnavailable')));
   };
+  const noticeLabel = (category: NewsCategory): string => t(
+    category === 'cancel' ? 'noticeCancel'
+      : category === 'delay' ? 'noticeDelay'
+        : category === 'works' ? 'noticeWorks' : 'noticeInfo',
+  );
+  const noticeColor = (category: NewsCategory): string => (
+    category === 'cancel' ? colors.accent : category === 'delay' ? colors.warning : colors.muted
+  );
   const openOfficialSite = (): void => {
     void Linking.openURL('https://srbijavoz.rs/vesti/').catch(() => Alert.alert(t('news'), t('newsUnavailable')));
   };
@@ -82,6 +90,18 @@ export default function OfficialNews() {
                   <Text style={[s.date, { color: colors.muted }]}>{formatNewsDate(article.publishedAt, i18n.language)}</Text>
                   <Feather name="external-link" size={16} color={colors.muted} />
                 </View>
+                {(article.category || article.trains?.length) ? (
+                  <View style={s.noticeRow}>
+                    {article.category ? (
+                      <Text style={[s.noticeBadge, { color: noticeColor(article.category), borderColor: noticeColor(article.category) }]}>
+                        {noticeLabel(article.category)}
+                      </Text>
+                    ) : null}
+                    {article.trains?.map((number) => (
+                      <Text key={number} style={[s.trainChip, { color: colors.ink, backgroundColor: colors.soft }]}>#{number}</Text>
+                    ))}
+                  </View>
+                ) : null}
                 <Text style={[s.articleTitle, { color: colors.ink, fontSize: fontSize(18, largeText) }]}>{article.title}</Text>
                 {!!article.excerpt && <Text style={[s.excerpt, { color: colors.muted, fontSize: fontSize(13, largeText) }]}>{article.excerpt}</Text>}
                 <Text style={[s.open, { color: colors.accent }]}>{t('newsOpen')}</Text>
@@ -108,6 +128,9 @@ const s = StyleSheet.create({
   empty: { textAlign: 'center', paddingVertical: 26, lineHeight: 21 },
   article: { borderWidth: 1, borderRadius: r.card, padding: 16, gap: 9 },
   articleMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  noticeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  noticeBadge: { fontSize: 11, fontWeight: '700', borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
+  trainChip: { fontSize: 11, fontWeight: '700', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
   date: { fontSize: 11, fontWeight: '600' },
   articleTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700' },
   excerpt: { fontSize: 13, lineHeight: 19 },

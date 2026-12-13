@@ -39,7 +39,7 @@ function matchingTrips(update: LiveUpdate): Array<{ trip: Trip; isMyRoute: boole
 }
 
 function observationsFor(update: LiveUpdate): Observation[] {
-  const serviceDate = feedDate(update.publishedAt);
+  const serviceDate = update.serviceDate ?? feedDate(update.publishedAt);
   return scheduledServiceHours(update.trainNumber, serviceDate).map((hour) => ({
     trainNumber: update.trainNumber,
     delayMin: update.delayMin ?? 0,
@@ -74,7 +74,7 @@ async function refresh(): Promise<void> {
     const matches = matchingTrips(update);
     for (const { trip, isMyRoute } of matches) {
       const signature = signatureKey(signatureOf({ status: update.status ?? trip.status, delay: update.delayMin ?? trip.delay, platform: update.platform ?? trip.platform }));
-      const notificationKey = `${trip.id}:${feedDate(update.publishedAt)}`;
+      const notificationKey = `${trip.id}:${update.serviceDate ?? feedDate(update.publishedAt)}`;
       if (stateBefore.lastNotified[notificationKey] === signature) continue;
       const isCancellation = update.status === 'cancelled';
       const departsWithinHour = trip.depart + (update.delayMin ?? 0) - nowMin <= 60;

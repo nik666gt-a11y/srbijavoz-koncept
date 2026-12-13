@@ -1,8 +1,15 @@
 import bundledTimetable from '../src/bgvoz-2026-2027-timetable.json';
-import { parseOfficialRssNews, parseOfficialWordPressNews } from '../src/news';
+import {
+  infoPostsToLiveUpdates,
+  mergeNewsFeeds,
+  parseOfficialInfoPosts,
+  parseOfficialRssNews,
+  parseOfficialWordPressNews,
+} from '../src/news';
+import type { LiveUpdate } from '../src/live';
 
 // Cloudflare Worker API compatible with src/api.ts and src/push-registration.ts.
-// No verified live feed is configured for this Worker; /live fails closed as unavailable.
+// Live status is derived from Srbija Voz's official `info_post` service notices.
 
 export type PublishedStop = { stationId: string; time: number; departureTime?: number };
 export type PublishedRun = { number: number; officialTrainId?: string; group: string; stops: PublishedStop[]; weekdays?: number[]; noServiceDates?: string[]; officialNote?: string };
@@ -14,11 +21,11 @@ export type PublishedTimetable = {
   runs: PublishedRun[];
 };
 export type LivePayload = {
-  updates: [];
+  updates: LiveUpdate[];
   fetchedAt: number;
-  feedConfigured: false;
-  available: false;
-  source: 'unavailable';
+  feedConfigured: boolean;
+  available: boolean;
+  source: 'official-info-post' | 'unavailable';
 };
 
 type KVNamespaceLike = {
@@ -37,6 +44,15 @@ type ScheduledControllerLike = { scheduledTime: number; cron: string };
 type NewsArticle = { id: number; title: string; excerpt: string; publishedAt: string; url: string };
 type NewsFailureCode = 'source-blocked' | 'source-unavailable';
 type NewsCache = { items: NewsArticle[]; fetchedAt: number | null; available: boolean; lastAttemptAt: number | null; failureCode?: NewsFailureCode };
+type LiveCache = {
+  updates: LiveUpdate[];
+  notices: NewsArticle[];
+  fetchedAt: number | null;
+  available: boolean;
+  lastAttemptAt: number | null;
+  source: 'official-info-post';
+  failureCode?: NewsFailureCode;
+};
 type QuietHours = { enabled?: boolean; startHour?: number; endHour?: number };
 type PushSubscription = {
   token: string;
@@ -62,9 +78,13 @@ const BUNDLED_TIMETABLE = bundledTimetable as PublishedTimetable;
 const TIMETABLE_VERSION = BUNDLED_TIMETABLE.version ?? '2026/2027 BG:VOZ · provisional 36-date sample';
 const OFFICIAL_NEWS_URL = 'https://srbijavoz.rs/wp-json/wp/v2/posts?per_page=20&_fields=id,date,date_gmt,link,title,excerpt,categories&rstr_script=lat';
 const OFFICIAL_NEWS_RSS_URL = 'https://srbijavoz.rs/feed/?rstr_script=lat';
+const OFFICIAL_INFO_URL = 'https://www.srbvoz.rs/wp-json/wp/v2/info_post?per_page=30&rstr_script=lat&_fields=id,date,date_gmt,link,title,content';
+const OFFICIAL_LIVE_SOURCE = 'official-info-post' as const;
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 const NEWS_POLL_INTERVAL_MS = 15 * 60_000;
+const LIVE_POLL_INTERVAL_MS = 2 * 60_000;
 const NEWS_MAX_AGE_MS = 24 * 60 * 60_000;
+const LIVE_MAX_AGE_MS = 24 * 60 * 60_000;
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_SUBSCRIPTIONS = 500;
 const MAX_NUMBER_LIST = 100;
@@ -72,6 +92,7 @@ const KV_KEYS = {
   subscriptions: 'state:push-subscriptions',
   news: 'state:official-news',
   newsQueue: 'state:official-news-push-queue',
+  live: 'state:official-live',
 } as const;
 
 const CORS_HEADERS: Record<string, string> = {
@@ -151,7 +172,7 @@ export function officialSrbijaVozUrl(value: unknown): string | null {
   try {
     const url = new URL(value);
     return url.protocol === 'https:' && !url.username && !url.password
-      && ['srbijavoz.rs', 'www.srbijavoz.rs'].includes(url.hostname.toLowerCase())
+      && ['srbijavoz.rs', 'www.srbijavoz.rs', 'srbvoz.rs', 'www.srbvoz.rs'].includes(url.hostname.toLowerCase())
       ? url.toString()
       : null;
   } catch {
@@ -192,6 +213,67 @@ function normalizeNewsRss(value: string): NewsArticle[] {
 }
 
 const EMPTY_NEWS: NewsCache = { items: [], fetchedAt: null, available: false, lastAttemptAt: null };
+const EMPTY_LIVE: LiveCache = {
+  updates: [], notices: [], fetchedAt: null, available: false, lastAttemptAt: null, source: OFFICIAL_LIVE_SOURCE,
+};
+
+async function getLiveCache(env: Env): Promise<LiveCache> {
+  const value = await readKVJson<unknown>(env, KV_KEYS.live, null);
+  if (!isRecord(value) || value.source !== OFFICIAL_LIVE_SOURCE) return { ...EMPTY_LIVE };
+  const failureCode = value.failureCode === 'source-blocked' || value.failureCode === 'source-unavailable'
+    ? value.failureCode : undefined;
+  return {
+    updates: Array.isArray(value.updates) ? value.updates as LiveUpdate[] : [],
+    notices: Array.isArray(value.notices) ? value.notices as NewsArticle[] : [],
+    fetchedAt: typeof value.fetchedAt === 'number' && Number.isFinite(value.fetchedAt) ? value.fetchedAt : null,
+    available: value.available === true,
+    lastAttemptAt: typeof value.lastAttemptAt === 'number' && Number.isFinite(value.lastAttemptAt) ? value.lastAttemptAt : null,
+    source: OFFICIAL_LIVE_SOURCE,
+    ...(failureCode ? { failureCode } : {}),
+  };
+}
+
+async function fetchOfficialInfoNotices(): Promise<NewsArticle[]> {
+  const response = await fetch(OFFICIAL_INFO_URL, {
+    headers: {
+      Accept: 'application/json',
+      Cookie: 'rstr_script=lat',
+      'User-Agent': 'Mozilla/5.0 (compatible; SrbijaVozKoncept/0.2.0)',
+    },
+    redirect: 'manual',
+  });
+  if (!response.ok) {
+    const error = new Error(`Official info feed HTTP ${response.status}`) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
+  }
+  const feed = parseOfficialInfoPosts(await response.json(), Date.now());
+  if (feed.items.length === 0) throw new Error('Official info feed returned no valid posts');
+  return feed.items;
+}
+
+/** Poll Srbija Voz's official `info_post` notices and cache derived live updates. */
+async function pollOfficialLive(env: Env, now: Date): Promise<void> {
+  const cached = await getLiveCache(env);
+  const nowMs = now.getTime();
+  if (cached.lastAttemptAt !== null && nowMs - cached.lastAttemptAt < LIVE_POLL_INTERVAL_MS) return;
+  await writeKVJson(env, KV_KEYS.live, { ...cached, lastAttemptAt: nowMs });
+  let failureCode: NewsFailureCode = 'source-unavailable';
+  try {
+    const notices = await fetchOfficialInfoNotices();
+    const updates = infoPostsToLiveUpdates(notices, nowMs, LIVE_MAX_AGE_MS);
+    await writeKVJson(env, KV_KEYS.live, {
+      updates, notices, fetchedAt: nowMs, available: true, lastAttemptAt: nowMs, source: OFFICIAL_LIVE_SOURCE,
+    }, 7 * 24 * 60 * 60);
+  } catch (error) {
+    const status = (error as { status?: number }).status;
+    if (status !== undefined && [401, 403, 406, 429].includes(status)) failureCode = 'source-blocked';
+    const stillFresh = cached.fetchedAt !== null && nowMs - cached.fetchedAt <= LIVE_MAX_AGE_MS;
+    await writeKVJson(env, KV_KEYS.live, {
+      ...cached, available: stillFresh, lastAttemptAt: nowMs, failureCode,
+    }, 7 * 24 * 60 * 60);
+  }
+}
 
 function isQuietHours(now: Date, quiet: QuietHours): boolean {
   if (quiet.enabled !== true) return false;
@@ -224,27 +306,40 @@ async function sendExpoPush(token: string, title: string, body: string, data: Re
 async function pollOfficialNews(env: Env, now: Date): Promise<void> {
   const cached = await readKVJson<NewsCache>(env, KV_KEYS.news, EMPTY_NEWS);
   const nowMs = now.getTime();
-  if (cached.lastAttemptAt !== null && nowMs - cached.lastAttemptAt < NEWS_POLL_INTERVAL_MS) return;
+  const liveCached = await getLiveCache(env);
+  const liveUsable = liveCached.available && liveCached.fetchedAt !== null
+    && nowMs - liveCached.fetchedAt <= LIVE_MAX_AGE_MS;
+  const retryBlocked = cached.lastAttemptAt !== null && nowMs - cached.lastAttemptAt < NEWS_POLL_INTERVAL_MS;
+  // If the regular news cache is empty but official live notices are available,
+  // serve those immediately instead of waiting for the 15-minute retry window.
+  if (retryBlocked && (cached.available || !liveUsable)) return;
   await writeKVJson(env, KV_KEYS.news, { ...cached, lastAttemptAt: nowMs });
-  let failureCode: NewsFailureCode = 'source-unavailable';
+
+  // The info feed powers both the news tab and live status, so refresh it first.
+  await pollOfficialLive(env, now);
+  const live = await getLiveCache(env);
+
+  let regular: NewsArticle[] = [];
+  let regularAvailable = false;
+  let regularFailure: NewsFailureCode = 'source-unavailable';
   try {
-    let incoming: NewsArticle[];
+    const response = await fetch(OFFICIAL_NEWS_URL, {
+      headers: {
+        Accept: 'application/json',
+        Cookie: 'rstr_script=lat',
+        'User-Agent': 'Mozilla/5.0 (compatible; SrbijaVozKoncept/0.2.0)',
+      },
+      redirect: 'manual',
+    });
+    if (!response.ok) {
+      if ([401, 403, 406, 429].includes(response.status)) regularFailure = 'source-blocked';
+      throw new Error(`Official WordPress news HTTP ${response.status}`);
+    }
+    regular = normalizeNewsPosts(await response.json());
+    if (regular.length === 0) throw new Error('Official WordPress news returned no valid posts');
+    regularAvailable = true;
+  } catch {
     try {
-      const response = await fetch(OFFICIAL_NEWS_URL, {
-        headers: {
-          Accept: 'application/json',
-          Cookie: 'rstr_script=lat',
-          'User-Agent': 'Mozilla/5.0 (compatible; SrbijaVozKoncept/0.2.0)',
-        },
-        redirect: 'manual',
-      });
-      if (!response.ok) {
-        if ([401, 403, 406, 429].includes(response.status)) failureCode = 'source-blocked';
-        throw new Error(`Official WordPress news HTTP ${response.status}`);
-      }
-      incoming = normalizeNewsPosts(await response.json());
-      if (incoming.length === 0) throw new Error('Official WordPress news returned no valid posts');
-    } catch {
       const response = await fetch(OFFICIAL_NEWS_RSS_URL, {
         headers: {
           Accept: 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8',
@@ -254,39 +349,65 @@ async function pollOfficialNews(env: Env, now: Date): Promise<void> {
         redirect: 'manual',
       });
       if (!response.ok) {
-        if ([401, 403, 406, 429].includes(response.status)) failureCode = 'source-blocked';
+        if ([401, 403, 406, 429].includes(response.status)) regularFailure = 'source-blocked';
         throw new Error(`Official RSS news HTTP ${response.status}`);
       }
-      incoming = normalizeNewsRss(await response.text());
+      regular = normalizeNewsRss(await response.text());
+      regularAvailable = regular.length > 0;
+    } catch {
+      regularAvailable = false;
     }
-    const seen = new Set(cached.items.map((article) => article.id));
-    const criticalNew = cached.fetchedAt === null ? [] : incoming.filter((article) => {
-      const publishedAt = Date.parse(article.publishedAt);
-      return !seen.has(article.id)
-        && Number.isFinite(publishedAt)
-        && publishedAt > cached.fetchedAt!
-        && publishedAt <= nowMs
-        && nowMs - publishedAt <= NEWS_MAX_AGE_MS
-        && isCriticalServiceNotice(article);
-    });
-    const next: NewsCache = { items: incoming, fetchedAt: nowMs, available: true, lastAttemptAt: nowMs };
-    await writeKVJson(env, KV_KEYS.news, next, 7 * 24 * 60 * 60);
-    if (criticalNew.length) {
-      const subscriptions = (await getSubscriptions(env)).filter((subscription) => subscription.enabled !== false);
-      const queue = await readKVJson<Record<string, NewsPushPending>>(env, KV_KEYS.newsQueue, {});
-      for (const article of criticalNew) {
-        if (subscriptions.length === 0) continue;
-        queue[String(article.id)] ??= {
-          article,
-          tokens: [...new Set(subscriptions.map((subscription) => subscription.token))],
-          delivered: [],
-          lastAttemptAt: {},
-        };
-      }
-      await writeKVJson(env, KV_KEYS.newsQueue, queue, 7 * 24 * 60 * 60);
-    }
-  } catch {
+  }
+
+  const liveFresh = live.available && live.fetchedAt !== null && nowMs - live.fetchedAt <= LIVE_MAX_AGE_MS;
+  const merged = mergeNewsFeeds(
+    {
+      items: regular, fetchedAt: regularAvailable ? nowMs : null, available: regularAvailable,
+      isStale: !regularAvailable, ...(regularAvailable ? {} : { failureCode: regularFailure }),
+    },
+    {
+      items: live.notices, fetchedAt: live.fetchedAt, available: liveFresh,
+      isStale: !liveFresh, ...(live.failureCode ? { failureCode: live.failureCode } : {}),
+    },
+  );
+  if (!merged.available || merged.items.length === 0) {
+    const failureCode = merged.failureCode
+      ?? (regularFailure === 'source-blocked' || live.failureCode === 'source-blocked' ? 'source-blocked' : 'source-unavailable');
     await writeKVJson(env, KV_KEYS.news, { ...cached, available: false, lastAttemptAt: nowMs, failureCode }, 7 * 24 * 60 * 60);
+    return;
+  }
+
+  const seen = new Set(cached.items.map((article) => article.id));
+  const criticalNew = cached.fetchedAt === null ? [] : merged.items.filter((article) => {
+    const publishedAt = Date.parse(article.publishedAt);
+    return !seen.has(article.id)
+      && Number.isFinite(publishedAt)
+      && publishedAt > cached.fetchedAt!
+      && publishedAt <= nowMs
+      && nowMs - publishedAt <= NEWS_MAX_AGE_MS
+      && isCriticalServiceNotice(article);
+  });
+  const next: NewsCache = {
+    items: merged.items,
+    fetchedAt: merged.fetchedAt ?? nowMs,
+    available: true,
+    lastAttemptAt: nowMs,
+    ...(merged.failureCode ? { failureCode: merged.failureCode } : {}),
+  };
+  await writeKVJson(env, KV_KEYS.news, next, 7 * 24 * 60 * 60);
+  if (criticalNew.length) {
+    const subscriptions = (await getSubscriptions(env)).filter((subscription) => subscription.enabled !== false);
+    const queue = await readKVJson<Record<string, NewsPushPending>>(env, KV_KEYS.newsQueue, {});
+    for (const article of criticalNew) {
+      if (subscriptions.length === 0) continue;
+      queue[String(article.id)] ??= {
+        article,
+        tokens: [...new Set(subscriptions.map((subscription) => subscription.token))],
+        delivered: [],
+        lastAttemptAt: {},
+      };
+    }
+    await writeKVJson(env, KV_KEYS.newsQueue, queue, 7 * 24 * 60 * 60);
   }
 }
 
@@ -411,8 +532,16 @@ function newsResponse(cache: NewsCache, now: Date) {
   };
 }
 
-function getLiveResponse(now: Date): LivePayload {
-  return { updates: [], fetchedAt: now.getTime(), feedConfigured: false, available: false, source: 'unavailable' };
+function liveResponse(cache: LiveCache, now: Date): LivePayload {
+  const fresh = cache.fetchedAt !== null && now.getTime() - cache.fetchedAt <= LIVE_MAX_AGE_MS;
+  const available = cache.available && fresh;
+  return {
+    updates: available ? cache.updates : [],
+    fetchedAt: cache.fetchedAt ?? now.getTime(),
+    feedConfigured: true,
+    available,
+    source: available ? OFFICIAL_LIVE_SOURCE : 'unavailable',
+  };
 }
 
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
@@ -420,11 +549,17 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   const url = new URL(request.url);
   if (request.method === 'GET' && url.pathname === '/health') {
     const news = await readKVJson<NewsCache>(env, KV_KEYS.news, EMPTY_NEWS);
+    const live = await getLiveCache(env);
+    const liveFresh = live.available && live.fetchedAt !== null
+      && Date.now() - live.fetchedAt <= LIVE_MAX_AGE_MS;
     const subscriptions = await getSubscriptions(env);
     return jsonResponse({
       ok: true,
-      feedConfigured: false,
-      liveMode: 'unavailable',
+      feedConfigured: true,
+      liveMode: liveFresh ? 'official' : 'unavailable',
+      liveFetchedAt: live.fetchedAt,
+      liveUpdates: liveFresh ? live.updates.length : 0,
+      liveFailureCode: live.failureCode ?? null,
       newsConfigured: true,
       newsFetchedAt: news.fetchedAt,
       newsFailureCode: news.failureCode ?? null,
@@ -432,11 +567,15 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       timetableSource: 'bundled',
     });
   }
-  if (request.method === 'GET' && url.pathname === '/live') return jsonResponse(getLiveResponse(new Date()));
+  if (request.method === 'GET' && url.pathname === '/live') {
+    const now = new Date();
+    await pollOfficialLive(env, now);
+    return jsonResponse(liveResponse(await getLiveCache(env), now));
+  }
   if (request.method === 'GET' && url.pathname === '/news') {
     const now = new Date();
     let cached = await readKVJson<NewsCache>(env, KV_KEYS.news, EMPTY_NEWS);
-    if (cached.fetchedAt === null) {
+    if (cached.fetchedAt === null || !cached.available) {
       await pollOfficialNews(env, now);
       cached = await readKVJson<NewsCache>(env, KV_KEYS.news, EMPTY_NEWS);
     }
@@ -447,7 +586,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     const hour = url.searchParams.has('hour') ? Number(url.searchParams.get('hour')) : undefined;
     if (!Number.isInteger(trainNumber) || trainNumber <= 0) return jsonResponse({ error: 'train query is required' }, 400);
     if (hour !== undefined && (!Number.isInteger(hour) || hour < 0 || hour > 23)) return jsonResponse({ error: 'hour must be an integer from 0 to 23' }, 400);
-    // This Worker has no verified live feed, so there are no observations to report.
+    // Reliability history is recorded client-side; this Worker keeps no live observations.
     return jsonResponse({ count: 0, delayedCount: 0, cancelledCount: 0, pctDelayed: 0, avgDelayMin: 0 });
   }
   if (request.method === 'GET' && url.pathname === '/timetable-version') {

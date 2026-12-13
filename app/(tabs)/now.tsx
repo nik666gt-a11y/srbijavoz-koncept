@@ -8,7 +8,7 @@ import { ScreenMotion } from '../../src/motion';
 import { useColors, fontSize, r } from '../../src/theme';
 import { TIMETABLE_VERSION, getCurrentPublishedTimetableInfo, getPublishedTimetableInfo, isBgVozStation, isPublishedBgStation, isPublishedBgTimetableValid, nearestStation, serviceDateKey, stationById, stationName, fmt } from '../../src/data';
 import { hasServer, trainApi } from '../../src/api';
-import { applyLive, countdownMin, nowFraction } from '../../src/live';
+import { applyLive, countdownMin, nowFraction, type LiveUpdate } from '../../src/live';
 import { TripCard } from '../../src/ui';
 import { useTracked } from '../../src/store';
 import { useQuery } from '@tanstack/react-query';
@@ -51,6 +51,22 @@ export default function NowDepartures() {
   const timetableInfoColor = isPublishedBgStation(stationId) && !timetableValid ? colors.warning : colors.muted;
   const liveStatusText = !hasServer() ? t('liveNeedsServer') : feed.available ? t('liveConfigured') : t('liveFeedUnavailable');
   const liveStatusColor = hasServer() && feed.available ? colors.success : colors.warning;
+  const liveRows = useMemo(() => {
+    if (!feed.available) return [];
+    const today = serviceDateKey(0);
+    const rank = (update: LiveUpdate): number => (
+      update.status === 'cancelled' ? 0 : update.status === 'delayed' ? 1 : 2
+    );
+    return updates
+      .filter((update) => !update.serviceDate || update.serviceDate >= today)
+      .sort((a, b) => rank(a) - rank(b) || a.trainNumber - b.trainNumber)
+      .slice(0, 12);
+  }, [feed.available, updates]);
+  const noticeStatus = (update: LiveUpdate): { text: string; color: string } => {
+    if (update.status === 'cancelled') return { text: t('cancelled'), color: colors.accent };
+    if (update.status === 'delayed') return { text: t('delayed', { minutes: update.delayMin ?? 0 }), color: colors.warning };
+    return { text: t('noticeInfo'), color: colors.muted };
+  };
 
   useEffect(() => {
     const timer = setInterval(() => setClock(Date.now()), 15_000);
@@ -139,6 +155,20 @@ export default function NowDepartures() {
         <Text style={[s.serverNote, { color: liveStatusColor }]}>{liveStatusText}</Text>
         <Text style={[s.serverNote, { color: timetableInfoColor }]}>{timetableInfo}</Text>
         {isPublishedBgStation(stationId) && timetableValid && <Text style={[s.serverNote, { color: colors.warning }]}>{t(currentTimetableInfo.provisional ? 'publishedScheduleNote' : 'previousScheduleNote')}</Text>}
+        {liveRows.length > 0 && <View style={[s.liveCard, { backgroundColor: colors.surface }]}>
+          <Text style={[s.liveTitle, { color: colors.ink, fontSize: fontSize(16, settings.largeText) }]}>{t('allTrainsTitle')}</Text>
+          {liveRows.map((update) => {
+            const status = noticeStatus(update);
+            return <View key={`${update.trainNumber}:${update.serviceDate ?? ''}:${update.publishedAt}`} style={[s.liveRow, { borderTopColor: colors.divider }]}>
+              <View style={s.liveRowHead}>
+                <Text style={[s.liveTrain, { color: colors.ink, fontSize: fontSize(15, settings.largeText) }]}>{t('trainNumber')} {update.trainNumber}</Text>
+                <Text style={[s.liveStatus, { color: status.color }]}>{status.text}</Text>
+              </View>
+              {update.reason ? <Text numberOfLines={2} style={[s.liveReason, { color: colors.muted }]}>{update.reason}</Text> : null}
+            </View>;
+          })}
+          {updates.length > liveRows.length && <Text style={[s.liveMore, { color: colors.muted }]}>{t('allTrainsMore', { count: updates.length - liveRows.length })}</Text>}
+        </View>}
         {nextTrips.length > 0 && <View style={[s.timeline, { backgroundColor: colors.surface }]} onLayout={(event) => setLayoutWidth(event.nativeEvent.layout.width)}>
           <Text style={[s.timelineLabel, { color: colors.accent }]}>{t('nowMarker')}</Text>
           <View style={[s.scale, { backgroundColor: colors.divider }]} />
@@ -173,4 +203,7 @@ const s = StyleSheet.create({
   locate: { minHeight: 46, maxWidth: 154, borderRadius: 14, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 }, locateText: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
   serverNote: { fontSize: 12, lineHeight: 17 }, timeline: { height: 52, borderRadius: 14, paddingHorizontal: 12, justifyContent: 'flex-end', paddingBottom: 8 }, timelineLabel: { fontSize: 10, fontWeight: '800', marginBottom: 3 }, scale: { height: 2, width: '100%' }, marker: { position: 'absolute', bottom: 6, width: 3, height: 22, borderRadius: 2 }, scaleLabels: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 3, fontSize: 10 },
   empty: { textAlign: 'center', marginTop: 24 }, tripWrap: { gap: 0 }, tripActionRow: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16, marginTop: -8, paddingTop: 12, paddingBottom: 12, paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, countdown: { fontWeight: '700' }, remind: { minHeight: 42, borderRadius: 12, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 7 }, remindText: { fontSize: 13, fontWeight: '700' }, refresh: { minHeight: 44, borderRadius: 13, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }, refreshText: { fontWeight: '600' },
+  liveCard: { borderRadius: r.card, paddingHorizontal: 14, paddingBottom: 6 }, liveTitle: { fontWeight: '700', paddingTop: 12, paddingBottom: 4 },
+  liveRow: { borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 10, gap: 3 }, liveRowHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  liveTrain: { fontWeight: '700' }, liveStatus: { fontSize: 12, fontWeight: '700' }, liveReason: { fontSize: 12, lineHeight: 16 }, liveMore: { fontSize: 12, paddingVertical: 8 },
 });

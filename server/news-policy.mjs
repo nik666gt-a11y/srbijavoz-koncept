@@ -21,7 +21,7 @@ export function officialSrbijaVozUrl(value) {
   if (typeof value !== 'string') return null;
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password && ['srbijavoz.rs', 'www.srbijavoz.rs'].includes(url.hostname.toLowerCase()) ? url.toString() : null;
+    return url.protocol === 'https:' && !url.username && !url.password && ['srbijavoz.rs', 'www.srbijavoz.rs', 'srbvoz.rs', 'www.srbvoz.rs'].includes(url.hostname.toLowerCase()) ? url.toString() : null;
   } catch {
     return null;
   }

@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isCriticalServiceNotice, officialSrbijaVozUrl, selectNewCriticalServiceNotices } from './news-policy.mjs';
 import { normalizeOfficialRssPosts, normalizeOfficialWordPressPosts } from './news-source.mjs';
+import { infoPostsToLiveUpdates, mergeNewsFeeds, parseOfficialInfoPosts } from './info-feed.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT ?? 8787);
@@ -12,10 +13,13 @@ const feedUrl = process.env.SRBIJAVOZ_FEED_URL ?? '';
 const configuredNewsUrl = officialSrbijaVozUrl(process.env.SRBIJAVOZ_NEWS_URL ?? 'https://srbijavoz.rs/wp-json/wp/v2/posts?per_page=20&_fields=id,date,date_gmt,link,title,excerpt,categories&rstr_script=lat');
 const newsUrl = configuredNewsUrl ? (() => { const url = new URL(configuredNewsUrl); url.searchParams.set('rstr_script', 'lat'); return url.toString(); })() : '';
 const newsRssUrl = 'https://srbijavoz.rs/feed/?rstr_script=lat';
+const defaultInfoUrl = 'https://www.srbvoz.rs/wp-json/wp/v2/info_post?per_page=30&rstr_script=lat&_fields=id,date,date_gmt,link,title,content';
+const infoUrl = officialSrbijaVozUrl(process.env.SRBIJAVOZ_INFO_URL ?? defaultInfoUrl) ?? defaultInfoUrl;
 const apiKey = process.env.API_KEY ?? '';
 const pollMs = Math.max(15_000, Number(process.env.POLL_MS ?? 30_000));
 const newsPollMs = Math.max(5 * 60_000, Number(process.env.NEWS_POLL_MS ?? 15 * 60_000));
 const NEWS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const LIVE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const dataDir = resolve(here, 'data');
 const stateFile = resolve(dataDir, 'state.json');
 const timetablePath = resolve(here, process.env.TIMETABLE_FILE ?? '../src/bgvoz-2026-2027-timetable.json');
@@ -27,7 +31,7 @@ const MAX_HISTORY_PER_TRAIN = 2_000;
 await mkdir(dataDir, { recursive: true });
 
 function emptyState() {
-  return { live: [], history: {}, subscriptions: [], delivered: {}, news: [], newsFetchedAt: null, newsPushQueue: {} };
+  return { live: [], liveNotices: [], liveFetchedAt: null, liveAttemptAt: null, history: {}, subscriptions: [], delivered: {}, news: [], newsFetchedAt: null, newsPushQueue: {} };
 }
 
 async function readJson(path, fallback) {
@@ -36,6 +40,9 @@ async function readJson(path, fallback) {
 
 let state = await readJson(stateFile, emptyState());
 if (!Array.isArray(state.live)) state.live = [];
+if (!Array.isArray(state.liveNotices)) state.liveNotices = [];
+if (typeof state.liveFetchedAt !== 'number' || !Number.isFinite(state.liveFetchedAt)) state.liveFetchedAt = null;
+if (typeof state.liveAttemptAt !== 'number' || !Number.isFinite(state.liveAttemptAt)) state.liveAttemptAt = null;
 if (!state.history || typeof state.history !== 'object') state.history = {};
 if (!Array.isArray(state.subscriptions)) state.subscriptions = [];
 if (!state.delivered || typeof state.delivered !== 'object') state.delivered = {};
@@ -230,6 +237,39 @@ function notifyDetails(update) {
   return { title: `Status voza ${update.trainNumber}`, body: update.reason || 'Status je promenjen.' };
 }
 
+async function pollOfficialInfo({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && state.liveAttemptAt && now - state.liveAttemptAt < 90_000) return;
+  state.liveAttemptAt = now;
+  try {
+    const response = await fetch(infoUrl, {
+      headers: {
+        Accept: 'application/json',
+        Cookie: 'rstr_script=lat',
+        'User-Agent': 'Mozilla/5.0 (compatible; SrbijaVozKoncept/0.2.0)',
+      },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!response.ok) throw new Error(`Official info HTTP ${response.status}`);
+    const feed = parseOfficialInfoPosts(await response.json(), now);
+    const incoming = infoPostsToLiveUpdates(feed.items, now, LIVE_MAX_AGE_MS);
+    const live = new Map(state.live.map((item) => [item.trainNumber, item]));
+    for (const update of incoming) {
+      const previous = live.get(update.trainNumber);
+      if (!previous || timeMs(update.publishedAt) >= timeMs(previous.publishedAt)) live.set(update.trainNumber, update);
+    }
+    state.live = [...live.values()]
+      .filter((item) => Number.isFinite(timeMs(item.publishedAt)) && now - timeMs(item.publishedAt) <= LIVE_MAX_AGE_MS)
+      .sort((a, b) => a.trainNumber - b.trainNumber);
+    state.liveNotices = feed.items;
+    state.liveFetchedAt = now;
+    await saveState();
+  } catch (error) {
+    console.error('[live] official info poll failed:', error instanceof Error ? error.message : error);
+  }
+}
+
 async function pollFeed() {
   if (!feedUrl) return;
   try {
@@ -335,7 +375,9 @@ async function sendQueuedNewsAlerts() {
 
 async function pollNews() {
   try {
+    await pollOfficialInfo();
     let incoming;
+    let regularAvailable = false;
     try {
       if (!newsUrl) throw new Error('WordPress news URL is not configured');
       const response = await fetch(newsUrl, {
@@ -350,20 +392,39 @@ async function pollNews() {
       if (!response.ok) throw new Error(`WordPress news HTTP ${response.status}`);
       incoming = normalizeOfficialWordPressPosts(await response.json());
       if (incoming.length === 0) throw new Error('WordPress news returned no posts');
+      regularAvailable = true;
     } catch {
-      const response = await fetch(newsRssUrl, {
-        headers: {
-          Accept: 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8',
-          Cookie: 'rstr_script=lat',
-          'User-Agent': 'Mozilla/5.0 (compatible; SrbijaVozKoncept/0.2.0)',
-        },
-        redirect: 'manual',
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) throw new Error(`Official RSS news HTTP ${response.status}`);
-      incoming = normalizeOfficialRssPosts(await response.text());
+      try {
+        const response = await fetch(newsRssUrl, {
+          headers: {
+            Accept: 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8',
+            Cookie: 'rstr_script=lat',
+            'User-Agent': 'Mozilla/5.0 (compatible; SrbijaVozKoncept/0.2.0)',
+          },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!response.ok) throw new Error(`Official RSS news HTTP ${response.status}`);
+        incoming = normalizeOfficialRssPosts(await response.text());
+        regularAvailable = incoming.length > 0;
+      } catch {
+        incoming = [];
+        regularAvailable = false;
+      }
     }
     const checkedAt = Date.now();
+    const liveFresh = Boolean(state.liveFetchedAt && checkedAt - state.liveFetchedAt <= LIVE_MAX_AGE_MS);
+    const merged = mergeNewsFeeds(
+      { items: incoming, fetchedAt: regularAvailable ? checkedAt : null, available: regularAvailable, isStale: !regularAvailable },
+      { items: state.liveNotices, fetchedAt: state.liveFetchedAt, available: liveFresh, isStale: !liveFresh },
+    );
+    incoming = merged.items;
+    if (!merged.available || incoming.length === 0) {
+      newsAvailable = false;
+      console.error('[news] no official news source is currently available');
+      await saveState();
+      return;
+    }
     const previousFetchedAt = state.newsFetchedAt;
     const previousIds = new Set(state.news.map((item) => item.id));
     const criticalNewArticles = selectNewCriticalServiceNotices(incoming, previousIds, previousFetchedAt, checkedAt, NEWS_MAX_AGE_MS);
@@ -374,7 +435,7 @@ async function pollNews() {
       }
     }
     state.news = incoming;
-    state.newsFetchedAt = checkedAt;
+    state.newsFetchedAt = merged.fetchedAt ?? checkedAt;
     newsAvailable = true;
     await sendQueuedNewsAlerts();
     await saveState();
@@ -428,6 +489,7 @@ async function sendMeetingAlerts() {
 }
 
 async function backgroundTick() {
+  await pollOfficialInfo();
   await pollFeed();
   await sendScheduledMyRouteAlerts();
   await sendMeetingAlerts();
@@ -458,8 +520,34 @@ async function readBody(req) {
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return send(res, 204, {});
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
-  if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, feedConfigured: Boolean(feedUrl), newsConfigured: true, newsFetchedAt: state.newsFetchedAt, subscriptions: state.subscriptions.length });
-  if (req.method === 'GET' && url.pathname === '/live') return send(res, 200, { updates: state.live, fetchedAt: Date.now(), feedConfigured: Boolean(feedUrl) });
+  if (req.method === 'GET' && url.pathname === '/health') {
+    const liveFresh = Boolean(state.liveFetchedAt && Date.now() - state.liveFetchedAt <= LIVE_MAX_AGE_MS);
+    return send(res, 200, {
+      ok: true,
+      feedConfigured: true,
+      liveMode: liveFresh ? 'official' : 'unavailable',
+      liveFetchedAt: state.liveFetchedAt,
+      liveUpdates: liveFresh ? state.live.length : 0,
+      customFeedConfigured: Boolean(feedUrl),
+      newsConfigured: true,
+      newsFetchedAt: state.newsFetchedAt,
+      subscriptions: state.subscriptions.length,
+    });
+  }
+  if (req.method === 'GET' && url.pathname === '/live') {
+    const now = Date.now();
+    const liveFresh = Boolean(state.liveFetchedAt && now - state.liveFetchedAt <= LIVE_MAX_AGE_MS);
+    const updates = liveFresh
+      ? state.live.filter((item) => Number.isFinite(timeMs(item.publishedAt)) && now - timeMs(item.publishedAt) <= LIVE_MAX_AGE_MS)
+      : [];
+    return send(res, 200, {
+      updates,
+      fetchedAt: state.liveFetchedAt ?? now,
+      feedConfigured: true,
+      available: liveFresh,
+      source: liveFresh ? 'official-info-post' : 'unavailable',
+    });
+  }
   if (req.method === 'GET' && url.pathname === '/news') {
     const tooOld = !state.newsFetchedAt || Date.now() - state.newsFetchedAt > NEWS_MAX_AGE_MS;
     return send(res, 200, { items: state.news, fetchedAt: state.newsFetchedAt, available: Boolean(newsAvailable && !tooOld), isStale: !newsAvailable || tooOld });
@@ -522,7 +610,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(port, host, () => {
   console.log(`SrbijaVoz live server listening on http://${host}:${port}`);
-  if (!feedUrl) console.warn('SRBIJAVOZ_FEED_URL is empty; live feed polling and pushes are disabled.');
+  console.log('Live status source: official Srbija Voz info_post notices.');
 });
 
 void backgroundTick();

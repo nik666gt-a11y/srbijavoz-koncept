@@ -16,38 +16,62 @@ function memoryEnv(): Env {
   };
 }
 
-describe('Cloudflare Worker API and fail-closed live status', () => {
-  it('fails closed for live status and ignores stale cached rows', async () => {
+const INFO_URL = 'https://www.srbvoz.rs/wp-json/wp/v2/info_post?per_page=30&rstr_script=lat&_fields=id,date,date_gmt,link,title,content';
+const NEWS_URL = 'https://srbijavoz.rs/wp-json/wp/v2/posts?per_page=20&_fields=id,date,date_gmt,link,title,excerpt,categories&rstr_script=lat';
+const RSS_URL = 'https://srbijavoz.rs/feed/?rstr_script=lat';
+
+const infoPost = (overrides: Record<string, unknown> = {}) => ({
+  id: 41042,
+  date_gmt: '2026-12-11T10:00:00',
+  link: 'https://www.srbvoz.rs/info_post/izmena-organizacije/',
+  title: { rendered: 'Izmena organizacije saobraćaja' },
+  content: { rendered: '<p>Voz br. 2760 neće saobraćati.</p>' },
+  ...overrides,
+});
+
+describe('Cloudflare Worker API and official live status', () => {
+  it('derives live status from official info_post notices and ignores legacy cache rows', async () => {
     const env = memoryEnv();
-    const now = new Date('2026-12-11T05:30:00+01:00');
+    const now = new Date('2026-12-11T12:30:00+01:00');
     await env.SRBIJAVOZ_KV.put('state:live', JSON.stringify({
       updates: [{ trainNumber: 7100, status: 'delayed', delayMin: 5, publishedAt: now.toISOString() }],
       fetchedAt: now.getTime(), feedConfigured: false, available: true, source: 'legacy-cache',
     }));
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      async json() { return [infoPost()]; },
+    } as Response);
     jest.useFakeTimers();
     try {
       jest.setSystemTime(now);
       const response = await handleRequest(new Request('https://worker.test/live'), env);
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
-        updates: [], fetchedAt: now.getTime(), feedConfigured: false, available: false, source: 'unavailable',
+      const payload = await response.json() as {
+        source: string; available: boolean; feedConfigured: boolean; updates: Array<{ trainNumber: number; status?: string }>;
+      };
+      expect(payload).toMatchObject({
+        feedConfigured: true, available: true, source: 'official-info-post',
+        updates: [expect.objectContaining({ trainNumber: 2760, status: 'cancelled' })],
       });
       const health = await handleRequest(new Request('https://worker.test/health'), env);
-      expect(await health.json()).toMatchObject({ feedConfigured: false, liveMode: 'unavailable' });
+      expect(await health.json()).toMatchObject({ feedConfigured: true, liveMode: 'official', liveUpdates: 1 });
     } finally {
       jest.useRealTimers();
+      fetchSpy.mockRestore();
     }
   });
 
   it('accepts official Srbija Voz links and sends news alerts only for critical service changes', () => {
     expect(officialSrbijaVozUrl('https://srbijavoz.rs/vesti/obustava')).toBe('https://srbijavoz.rs/vesti/obustava');
+    expect(officialSrbijaVozUrl('https://www.srbvoz.rs/info_post/obustava/')).toBe('https://www.srbvoz.rs/info_post/obustava/');
     expect(officialSrbijaVozUrl('https://srbijavoz.rs.example.invalid/vesti')).toBeNull();
     expect(officialSrbijaVozUrl('http://srbijavoz.rs/vesti')).toBeNull();
     expect(isCriticalServiceNotice({ title: 'Obustava saobraćaja na pruzi Beograd–Novi Sad', excerpt: '' })).toBe(true);
     expect(isCriticalServiceNotice({ title: 'Počinje prodaja voznih karata', excerpt: '' })).toBe(false);
   });
 
-  it('requests official news on the first GET when KV is empty and identifies its JSON client', async () => {
+  it('requests official news and service notices on the first GET when KV is empty', async () => {
     const env = memoryEnv();
     const posts = [{
       id: 7495,
@@ -56,19 +80,19 @@ describe('Cloudflare Worker API and fail-closed live status', () => {
       title: { rendered: 'Red vožnje 2026/2027' },
       excerpt: { rendered: 'Zvanično obaveštenje' },
     }];
-    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => ({
-      ok: true,
-      status: 200,
-      async json() { return posts; },
-    } as Response));
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === INFO_URL) return { ok: true, status: 200, async json() { return []; } } as Response;
+      if (url === NEWS_URL) return { ok: true, status: 200, async json() { return posts; } } as Response;
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
     try {
       const response = await handleRequest(new Request('https://worker.test/news'), env);
       const payload = await response.json() as { available: boolean; failureCode: string | null; items: Array<{ id: number }> };
       expect(payload).toMatchObject({ available: true, failureCode: null, items: [{ id: 7495 }] });
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-      const [requestUrl, init] = fetchSpy.mock.calls[0] ?? [];
-      expect(requestUrl).toBe('https://srbijavoz.rs/wp-json/wp/v2/posts?per_page=20&_fields=id,date,date_gmt,link,title,excerpt,categories&rstr_script=lat');
-      expect(init?.headers).toMatchObject({
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      const newsCall = fetchSpy.mock.calls.find(([url]) => String(url) === NEWS_URL);
+      expect(newsCall?.[1]?.headers).toMatchObject({
         Accept: 'application/json',
         Cookie: 'rstr_script=lat',
         'User-Agent': expect.stringContaining('SrbijaVozKoncept/0.2.0'),
@@ -81,17 +105,20 @@ describe('Cloudflare Worker API and fail-closed live status', () => {
   it('falls back to the official RSS feed when the WordPress API fails', async () => {
     const env = memoryEnv();
     const rss = `<rss><channel><item><title>Обавештење</title><link>https://srbijavoz.rs/vesti/obavestenje/</link><pubDate>Fri, 11 Dec 2026 08:39:14 +0000</pubDate><guid>https://srbijavoz.rs/?p=7495</guid><description>Проверите званичне информације.</description></item></channel></rss>`;
-    const fetchSpy = jest.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(new Response('Forbidden', { status: 403 }))
-      .mockResolvedValueOnce(new Response(rss, { status: 200, headers: { 'Content-Type': 'application/rss+xml' } }));
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === INFO_URL) return new Response('Service unavailable', { status: 503 });
+      if (url === NEWS_URL) return new Response('Forbidden', { status: 403 });
+      if (url === RSS_URL) return new Response(rss, { status: 200, headers: { 'Content-Type': 'application/rss+xml' } });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
     try {
       const response = await handleRequest(new Request('https://worker.test/news'), env);
       const payload = await response.json() as { available: boolean; items: Array<{ id: number; title: string }> };
       expect(payload).toMatchObject({ available: true, items: [{ id: 7495, title: 'Обавештење' }] });
-      expect(fetchSpy).toHaveBeenCalledTimes(2);
-      const [rssUrl, rssInit] = fetchSpy.mock.calls[1] ?? [];
-      expect(rssUrl).toBe('https://srbijavoz.rs/feed/?rstr_script=lat');
-      expect(rssInit?.headers).toMatchObject({ Cookie: 'rstr_script=lat' });
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+      const rssCall = fetchSpy.mock.calls.find(([url]) => String(url) === RSS_URL);
+      expect(rssCall?.[1]?.headers).toMatchObject({ Cookie: 'rstr_script=lat' });
     } finally {
       fetchSpy.mockRestore();
     }
@@ -107,7 +134,7 @@ describe('Cloudflare Worker API and fail-closed live status', () => {
       });
       const secondResponse = await handleRequest(new Request('https://worker.test/news'), env);
       expect(await secondResponse.json()).toMatchObject({ failureCode: 'source-blocked' });
-      expect(fetchSpy).toHaveBeenCalledTimes(2); // REST API, then RSS fallback.
+      expect(fetchSpy).toHaveBeenCalledTimes(3); // info_post, REST API, then RSS fallback.
       const healthResponse = await handleRequest(new Request('https://worker.test/health'), env);
       expect(await healthResponse.json()).toMatchObject({ newsFailureCode: 'source-blocked' });
     } finally {
@@ -120,22 +147,27 @@ describe('Cloudflare Worker API and fail-closed live status', () => {
     await env.SRBIJAVOZ_KV.put('state:official-news', JSON.stringify({
       items: [], fetchedAt: Date.now(), available: false, lastAttemptAt: Date.now(), failureCode: 'source-unavailable',
     }));
-    const liveResponse = await handleRequest(new Request('https://worker.test/live'), env);
-    const live = await liveResponse.json() as { source: string; available: boolean; feedConfigured: boolean; updates: unknown[] };
-    expect(live).toMatchObject({ source: 'unavailable', available: false, feedConfigured: false, updates: [] });
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('[]', { status: 200 }));
+    try {
+      const liveResponse = await handleRequest(new Request('https://worker.test/live'), env);
+      const live = await liveResponse.json() as { source: string; available: boolean; feedConfigured: boolean; updates: unknown[] };
+      expect(live).toMatchObject({ source: 'unavailable', available: false, feedConfigured: true, updates: [] });
 
-    const timetableResponse = await handleRequest(new Request('https://worker.test/timetable-version'), env);
-    expect(await timetableResponse.json()).toMatchObject({
-      validFrom: '2026-12-13',
-      validTo: '2027-12-11',
-      version: '2026/2027 BG:VOZ · provisional 36-date sample',
-    });
+      const timetableResponse = await handleRequest(new Request('https://worker.test/timetable-version'), env);
+      expect(await timetableResponse.json()).toMatchObject({
+        validFrom: '2026-12-13',
+        validTo: '2027-12-11',
+        version: '2026/2027 BG:VOZ · provisional 36-date sample',
+      });
 
-    const newsResponse = await handleRequest(new Request('https://worker.test/news'), env);
-    expect(await newsResponse.json()).toMatchObject({ items: [], available: false, isStale: true });
+      const newsResponse = await handleRequest(new Request('https://worker.test/news'), env);
+      expect(await newsResponse.json()).toMatchObject({ items: [], available: false, isStale: true });
 
-    const reliabilityResponse = await handleRequest(new Request('https://worker.test/reliability?train=7100'), env);
-    expect(await reliabilityResponse.json()).toMatchObject({ count: 0, delayedCount: 0, pctDelayed: 0 });
+      const reliabilityResponse = await handleRequest(new Request('https://worker.test/reliability?train=7100'), env);
+      expect(await reliabilityResponse.json()).toMatchObject({ count: 0, delayedCount: 0, pctDelayed: 0 });
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it('stores only validated Expo subscriptions and supports the optional API key gate', async () => {
