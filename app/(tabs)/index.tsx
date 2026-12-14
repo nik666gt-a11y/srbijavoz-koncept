@@ -5,7 +5,7 @@ import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { c, fontSize, r, useColors } from '../../src/theme';
 import { BG_VOZ_ROUTES, dayInfo, stationById, stationName } from '../../src/data';
-import { StationField } from '../../src/ui';
+import { InfoButton, InfoSheet, StationField, type InfoRow } from '../../src/ui';
 import { useTracked } from '../../src/store';
 import { useTranslation } from 'react-i18next';
 import { ScreenMotion } from '../../src/motion';
@@ -25,22 +25,30 @@ export default function Home() {
   const setTo = (value: string) => setSearch({ to: value });
   const setDay = (value: number) => setSearch({ day: value });
   const [dateOpen, setDateOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const colors = useColors();
   const largeText = useTracked((s) => s.settings.largeText);
   const recents = useTracked((s) => s.recent); const addRecent = useTracked((s) => s.addRecent); const quick = useTracked((s) => s.quick); const setQuick = useTracked((s) => s.setQuick); const { t, i18n } = useTranslation();
   const same = from === to;
   const bgVozStationIds = [...new Set(BG_VOZ_ROUTES.flat())];
   const go = (f: string, t: string) => { setSearch({ from: f, to: t, day }); addRecent(f, t, day); router.push({ pathname: '/results', params: { from: f, to: t, day: String(day) } }); };
+  const infoRows: InfoRow[] = [
+    { text: t('illustrative'), tone: 'muted' },
+    { text: t('bgVozSourceNote'), tone: 'warning' },
+  ];
 
   return (
     <ScreenMotion><SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
       <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: 40 }}>
-        <View style={s.brand}>
-          <View style={s.logo}><MaterialCommunityIcons name="train" size={21} color="#fff" /></View>
-          <Text style={[s.brandT, { color: colors.ink }]}>SrbijaVoz</Text>
+        <View style={s.brandRow}>
+          <View style={s.brand}>
+            <View style={s.logo}><MaterialCommunityIcons name="train" size={21} color="#fff" /></View>
+            <Text style={[s.brandT, { color: colors.ink }]}>SrbijaVoz</Text>
+          </View>
+          <InfoButton onPress={() => setInfoOpen(true)} label={t('infoTitle')} />
         </View>
+        <InfoSheet visible={infoOpen} onClose={() => setInfoOpen(false)} rows={infoRows} />
         <Text style={[s.h1, { color: colors.ink, fontSize: fontSize(38, largeText), lineHeight: fontSize(42, largeText) }]}>{t('homeTitle')}</Text>
-        <Text style={[s.note, { color: colors.muted }]}>{t('illustrative')}</Text>
         <View style={[s.card, { backgroundColor: colors.surface, shadowColor: colors.ink }]}>
           <StationField label={t('from')} value={from} onChange={setFrom} />
           <View style={[s.div, { backgroundColor: colors.divider }]} />
@@ -86,7 +94,6 @@ export default function Home() {
             </Pressable>
           ))}
         </View>
-        <Text style={[s.note, { color: colors.muted }]}>{t('bgVozSourceNote')}</Text>
         <Text style={[s.stationList, { color: colors.muted }]}>{bgVozStationIds.map((id) => stationName(stationById(id), i18n.language)).join(' · ')}</Text>
         {recents.length > 0 && <><Text style={[s.cap, { color: colors.muted }]}>{t('recentRoutes')}</Text><View style={s.chips}>{recents.slice(0, 5).map((item) => <Pressable key={`${item.from}-${item.to}`} onPress={() => go(item.from, item.to)} style={[s.rc, { backgroundColor: colors.soft }]}><Text style={[s.chipT, { color: colors.ink }]}>{stationById(item.from).name} – {stationById(item.to).name}</Text></Pressable>)}</View></>}
       </ScrollView>
@@ -96,6 +103,7 @@ export default function Home() {
 }
 
 const s = StyleSheet.create({
+  brandRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   logo: { width: 40, height: 40, borderRadius: 12, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },
   brandT: { fontSize: 20, fontWeight: '700', color: c.ink, fontFamily: 'SpaceGrotesk_700Bold' },
@@ -115,7 +123,6 @@ const s = StyleSheet.create({
   quickChip: { minHeight: 58, minWidth: 140, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 9, justifyContent: 'center' },
   quickTitle: { fontSize: 13, fontWeight: '700' }, quickRoute: { fontSize: 11, marginTop: 2 },
   rc: { height: 40, paddingHorizontal: 14, borderRadius: r.pill, backgroundColor: c.soft, justifyContent: 'center' },
-  note: { color: c.muted, fontSize: 12, marginTop: 8 },
   stationList: { color: c.muted, fontSize: 13, lineHeight: 21, marginTop: 8 },
   dateHeader: { minHeight: 64, paddingHorizontal: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, dateTitle: { fontSize: 22, fontWeight: '700' }, close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, dateGrid: { padding: 20, gap: 8 }, dateCell: { minHeight: 48, borderRadius: 14, paddingHorizontal: 16, justifyContent: 'center' },
 });

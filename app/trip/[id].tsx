@@ -5,7 +5,7 @@ import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { c, fontSize, r, useColors } from '../../src/theme';
 import { TIMETABLE_VERSION, dayInfo, dur, fmt, getCurrentPublishedTimetableInfo, getPublishedTimetableInfo, groundMinutesBetween, isPublishedBgStation, isPublishedBgTimetableValid, serviceDateKey, stationClosedNow, stationName, tripFromId } from '../../src/data';
-import { StatusBadge } from '../../src/ui';
+import { InfoButton, InfoSheet, StatusBadge, type InfoRow } from '../../src/ui';
 import { useTracked } from '../../src/store';
 import { fetchServerReliability, hasServer, trainApi } from '../../src/api';
 import { useQuery } from '@tanstack/react-query';
@@ -43,6 +43,7 @@ export default function TripDetail() {
   const scheduledTrip = fetched && isPublishedBgTimetableValid(fetched.dayOffset) ? fetched : baseTrip;
   const currentTrip = useMemo(() => scheduledTrip ? applyLive([scheduledTrip], feed.updates)[0] : undefined, [scheduledTrip, feed.updates]) as EnrichedTrip | undefined;
   const [calendarBusy, setCalendarBusy] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [leaveActive, setLeaveActive] = useState(false);
   const leaveId = useRef<string | null>(null);
   const [ongoingActive, setOngoingActive] = useState(false);
@@ -236,12 +237,22 @@ export default function TripDetail() {
 
   const scheduledSource = sourceMark(currentTrip);
   const replacementOrder = alternative?.ground.groundFirst ? 'ground-first' : 'train-first';
+  const infoRows: InfoRow[] = [
+    { text: currentTrip.publishedSchedule ? t(selectedTimetableInfo.provisional ? 'publishedScheduleNote' : 'previousScheduleNote') : t('illustrative'), tone: 'muted' },
+    ...(currentTrip.officialNote ? [{ text: t('officialLimitedService'), tone: 'warning' as const }] : []),
+    { text: t('devBuildNote'), tone: 'muted' },
+    { text: t('disclaimer'), tone: 'muted' },
+  ];
   return (
     <ScreenMotion><SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
       <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: 40 }}>
-        <Pressable onPress={() => router.back()} accessibilityLabel="Nazad" style={s.back}>
-          <Feather name="chevron-left" size={24} color={colors.ink} />
-        </Pressable>
+        <View style={s.headRow}>
+          <Pressable onPress={() => router.back()} accessibilityLabel={t('back')} style={s.back}>
+            <Feather name="chevron-left" size={24} color={colors.ink} />
+          </Pressable>
+          <InfoButton onPress={() => setInfoOpen(true)} label={t('infoTitle')} />
+        </View>
+        <InfoSheet visible={infoOpen} onClose={() => setInfoOpen(false)} rows={infoRows} />
         <Text style={[s.cap, { color: colors.muted }]}>{currentTrip.type} {currentTrip.number} · {dayInfo(currentTrip.dayOffset, i18n.language).label}</Text>
         <Text style={[s.h1, { color: colors.ink, fontSize: fontSize(30, largeText) }]}>{stationName(currentTrip.from, i18n.language)} → {stationName(currentTrip.to, i18n.language)}</Text>
         <View style={s.meta}>
@@ -301,13 +312,13 @@ export default function TripDetail() {
         <View style={s.actions}><Pressable accessibilityRole="button" style={[s.action, { backgroundColor: colors.soft }]} onPress={() => void shareStatus()}><Text style={[s.actionText, { color: colors.ink }]}>{t('shareStatus')}</Text></Pressable><Pressable accessibilityRole="button" style={[s.action, { backgroundColor: colors.soft }]} onPress={() => Alert.alert(t('transportRules'), t('transportRulesText'))}><Text style={[s.actionText, { color: colors.ink }]}>{t('transportRules')}</Text></Pressable></View>
         <Pressable accessibilityRole="button" style={[s.calendarButton, { backgroundColor: colors.soft }]} disabled={calendarBusy} onPress={() => void addToCalendar()}>{calendarBusy ? <ActivityIndicator color={colors.ink} /> : <Feather name="calendar" size={18} color={colors.ink} />}<Text style={[s.actionText, { color: colors.ink }]}>{t('addToCalendar')}</Text></Pressable>
         <Pressable accessibilityRole="button" onPress={() => void reportDataError()} style={[s.calendarButton, { backgroundColor: colors.soft }]}><Feather name="mail" size={18} color={colors.ink} /><Text style={[s.actionText, { color: colors.ink }]}>{t('dataError')}</Text></Pressable>
-        <Text style={[s.note, { color: colors.muted }]}>{currentTrip.publishedSchedule ? t(selectedTimetableInfo.provisional ? 'publishedScheduleNote' : 'previousScheduleNote') : t('illustrative')}</Text>{currentTrip.officialNote && <Text style={[s.note, { color: colors.warning }]}>{t('officialLimitedService')}</Text>}<Text style={[s.note, { color: colors.muted }]}>{t('devBuildNote')}</Text><Text style={[s.note, { color: colors.muted }]}>{t('disclaimer')}</Text>
       </ScrollView>
     </SafeAreaView></ScreenMotion>
   );
 }
 
 const s = StyleSheet.create({
+  headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   back: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
   cap: { fontSize: 13, color: c.muted, marginTop: 20 },
   h1: { fontSize: 30, lineHeight: 35, fontWeight: '700', color: c.ink, marginTop: 4 },
@@ -324,7 +335,6 @@ const s = StyleSheet.create({
   btnT: { fontSize: 13, fontWeight: '700', textAlign: 'center' },
   action: { flex: 1, minHeight: 48, borderRadius: 14, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 }, actionText: { fontWeight: '600', textAlign: 'center' }, actionTextWhite: { color: '#fff', fontWeight: '700', textAlign: 'center' },
   alternative: { borderWidth: 1, borderRadius: 18, padding: 14, marginTop: 12, gap: 9 }, transferBox: { borderWidth: 1, borderRadius: 18, padding: 14, marginTop: 12, gap: 8 }, section: { fontSize: 16, fontWeight: '700' }, altText: { fontSize: 14, fontWeight: '600' }, altButton: { minHeight: 44, borderRadius: 12, paddingHorizontal: 12, justifyContent: 'center' }, small: { fontSize: 11, lineHeight: 16 }, infoBox: { borderRadius: 16, padding: 16, marginTop: 14, gap: 7 }, reliability: { fontSize: 15, fontWeight: '700', lineHeight: 20 },
-  note: { fontSize: 12, color: c.muted, marginTop: 12, textAlign: 'center' },
   actions: { flexDirection: 'row', gap: 10, marginTop: 10 },
   calendarButton: { minHeight: 48, borderRadius: 14, marginTop: 10, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
 });

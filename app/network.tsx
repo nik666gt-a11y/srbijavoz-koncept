@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -24,6 +24,7 @@ import { BG_VOZ_ROUTE_LIST, routeColor, routeLabel } from '../src/routes';
 import { useColors, fontSize, r } from '../src/theme';
 import { useTracked } from '../src/store';
 import { ScreenMotion } from '../src/motion';
+import { InfoButton, InfoSheet, type InfoRow } from '../src/ui';
 
 const labelLines = (name: string): string[] => {
   if (name.length <= 16 || !name.includes(' ')) return [name];
@@ -71,6 +72,7 @@ export default function NetworkMap() {
   const { t, i18n } = useTranslation();
   const { width } = useWindowDimensions();
   const largeText = useTracked((state) => state.settings.largeText);
+  const [infoOpen, setInfoOpen] = useState(false);
   const timetable = getCurrentPublishedTimetableInfo();
   const mapWidth = Math.min(width - 44, 520);
   const mapHeight = (mapWidth * NETWORK_HEIGHT) / NETWORK_WIDTH;
@@ -79,6 +81,10 @@ export default function NetworkMap() {
     const name = stationName(stationById(station.id), i18n.language);
     return { ...station, name, lines: labelLines(name), routes: stationRoutes(station.id) };
   }), [i18n.language]);
+  const infoRows: InfoRow[] = [
+    { text: t('networkHint'), tone: 'muted' },
+    { text: t('timetableValidity', { version: timetable.version, from: timetable.validFrom, to: timetable.validTo }), tone: 'muted' },
+  ];
 
   return (
     <ScreenMotion>
@@ -92,7 +98,9 @@ export default function NetworkMap() {
               <Text style={[s.title, { color: colors.ink, fontSize: fontSize(24, largeText) }]}>{t('mapTitle')}</Text>
               <Text style={[s.sub, { color: colors.muted }]}>{t('networkMapHint')}</Text>
             </View>
+            <InfoButton onPress={() => setInfoOpen(true)} label={t('infoTitle')} />
           </View>
+          <InfoSheet visible={infoOpen} onClose={() => setInfoOpen(false)} rows={infoRows} />
 
           <View style={[s.mapCard, { backgroundColor: colors.surface }]} accessible accessibilityLabel={t('mapTitle')}>
             <Svg width={mapWidth} height={mapHeight} viewBox={`0 0 ${NETWORK_WIDTH} ${NETWORK_HEIGHT}`}>
@@ -136,8 +144,6 @@ export default function NetworkMap() {
             })}
           </View>
 
-          <Text style={[s.note, { color: colors.muted }]}>{t('networkHint')}</Text>
-          <Text style={[s.note, { color: colors.muted }]}>{t('timetableValidity', { version: timetable.version, from: timetable.validFrom, to: timetable.validTo })}</Text>
         </ScrollView>
       </SafeAreaView>
     </ScreenMotion>
@@ -158,5 +164,4 @@ const s = StyleSheet.create({
   routeCodeText: { fontSize: 12, fontWeight: '800' },
   legendLine: { width: 30, height: 4, borderRadius: 2 },
   legendText: { flex: 1, lineHeight: 18 },
-  note: { fontSize: 12, lineHeight: 17, paddingHorizontal: 4 },
 });

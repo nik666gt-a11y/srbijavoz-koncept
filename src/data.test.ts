@@ -1,4 +1,4 @@
-import { BG_VOZ_TIMETABLE_VALID_FROM, BG_VOZ_TIMETABLE_VALID_TO, bgVozNetworkPath, bgVozPathBetween, filterExpiredTimetableTrips, filterTrips, generate, getPublishedBgRuns, getPublishedTimetableInfo, isCompatiblePublishedTimetableReplacement, isPublishedBgRunDay, isPublishedBgTimetableValid, isTrustedOfficialTimetableSource, nearestStation, norm, scheduledServiceHours, setPublishedTimetable, serviceDateKey, stationClosedNow, STATIONS, tripFromId, type PublishedTimetable } from './data';
+import { BG_VOZ_TIMETABLE_VALID_FROM, BG_VOZ_TIMETABLE_VALID_TO, bgVozNetworkPath, bgVozPathBetween, filterExpiredTimetableTrips, filterTrips, generate, getPublishedBgRuns, getPublishedTimetableInfo, isCompatiblePublishedTimetableReplacement, isCurrentTimetableStation, isPublishedBgRunDay, isPublishedBgTimetableValid, isTrustedOfficialTimetableSource, nearestStation, norm, scheduledServiceHours, setPublishedTimetable, serviceDateKey, stationClosedNow, STATIONS, tripFromId, type PublishedTimetable } from './data';
 import bundledPublishedTimetable from './bgvoz-2026-2027-timetable.json';
 
 describe('mock timetable helpers', () => {
@@ -25,6 +25,16 @@ describe('mock timetable helpers', () => {
     expect(saturdayServices.some((trip) => trip.number === 8003)).toBe(false);
     expect(scheduledServiceHours(8001, '2026-12-12')).toEqual([6]);
     expect(scheduledServiceHours(8003, '2026-12-12')).toEqual([]);
+  });
+
+  it('accepts only stations from the active bundle when restoring the timetable tab', () => {
+    expect(isCurrentTimetableStation('beograd')).toBe(true);
+    expect(isCurrentTimetableStation('ovca')).toBe(true);
+    expect(isCurrentTimetableStation('novisad')).toBe(false);
+    expect(isCurrentTimetableStation('')).toBe(false);
+    expect(isCurrentTimetableStation('unknown-station')).toBe(false);
+    const activeStations = new Set(getPublishedBgRuns('2026-12-13').flatMap((run) => run.stops.map((stop) => stop.stationId)));
+    expect([...activeStations].every((stationId) => isCurrentTimetableStation(stationId))).toBe(true);
   });
 
   it('normalizes Serbian diacritics for station search', () => {

@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { ThemeName } from './theme';
 import type { LiveUpdate, Observation, QuietHours } from './live';
+import { isCurrentTimetableStation } from './data';
 
 export type Language = 'sr-Latn' | 'sr-Cyrl' | 'en' | 'ru';
 type Settings = {
@@ -20,6 +21,8 @@ type Settings = {
 };
 
 export type SearchState = { from: string; to: string; day: number };
+export type ScheduleState = { stationId: string; arrivals: boolean };
+export const DEFAULT_SCHEDULE_STATION = 'beograd';
 export type MyRoute = { from: string; to: string; departureTime: string; warnMinutes: number; walkMinutes: number; enabled: boolean };
 export type QuickRoute = { from: string; to: string };
 export type MapState = { fromId: string | null; toId: string | null; scale: number; centerX: number; centerY: number };
@@ -30,6 +33,8 @@ type State = {
   recentStations: string[];
   settings: Settings;
   search: SearchState;
+  /** Last station and direction chosen on the timetable tab. */
+  schedule: ScheduleState;
   myRoute: MyRoute | null;
   quick: { home: QuickRoute | null; work: QuickRoute | null };
   /** trains the user meets ("Vrijedam voz") — trip ids */
@@ -48,6 +53,7 @@ type State = {
   addRecentStation: (id: string) => void;
   setSettings: (settings: Partial<Settings>) => void;
   setSearch: (search: Partial<SearchState>) => void;
+  setSchedule: (schedule: Partial<ScheduleState>) => void;
   setMyRoute: (route: MyRoute | null) => void;
   setQuick: (kind: 'home' | 'work', route: QuickRoute | null) => void;
   toggleWatched: (id: string) => void;
@@ -79,6 +85,7 @@ export const useTracked = create<State>()(
       recentStations: [],
       settings: defaultSettings,
       search: { from: 'beograd', to: 'novisad', day: 0 },
+      schedule: { stationId: DEFAULT_SCHEDULE_STATION, arrivals: false },
       myRoute: { from: 'knezevac', to: 'vukovspomenik', departureTime: '08:00', warnMinutes: 10, walkMinutes: 5, enabled: false },
       quick: { home: null, work: null },
       watched: [],
@@ -95,6 +102,7 @@ export const useTracked = create<State>()(
         set((s) => ({ recentStations: [id, ...s.recentStations.filter((stationId) => stationId !== id)].slice(0, 5) })),
       setSettings: (settings) => set((s) => ({ settings: { ...s.settings, ...settings } })),
       setSearch: (search) => set((s) => ({ search: { ...s.search, ...search } })),
+      setSchedule: (schedule) => set((s) => ({ schedule: { ...s.schedule, ...schedule } })),
       setMyRoute: (route) => set({ myRoute: route }),
       setQuick: (kind, route) => set((s) => ({ quick: { ...s.quick, [kind]: route } })),
       toggleWatched: (id) =>
@@ -118,6 +126,7 @@ export const useTracked = create<State>()(
         recentStations: s.recentStations,
         settings: s.settings,
         search: s.search,
+        schedule: s.schedule,
         myRoute: s.myRoute,
         quick: s.quick,
         watched: s.watched,
@@ -129,11 +138,16 @@ export const useTracked = create<State>()(
       // Merge persisted state over defaults so new fields survive old installs.
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<State>;
+        const persistedSchedule = p.schedule;
         return {
           ...current,
           ...p,
           settings: { ...defaultSettings, ...(p.settings ?? {}), quietHours: { ...defaultSettings.quietHours, ...(p.settings?.quietHours ?? {}) } },
           search: { ...current.search, ...(p.search ?? {}) },
+          schedule: {
+            stationId: persistedSchedule?.stationId && isCurrentTimetableStation(persistedSchedule.stationId) ? persistedSchedule.stationId : current.schedule.stationId,
+            arrivals: typeof persistedSchedule?.arrivals === 'boolean' ? persistedSchedule.arrivals : current.schedule.arrivals,
+          },
           quick: { home: p.quick?.home ?? null, work: p.quick?.work ?? null },
           map: { ...current.map, ...(p.map ?? {}) },
           // Live feed snapshots are intentionally not persisted across app launches.

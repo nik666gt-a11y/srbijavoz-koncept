@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import { c, fontSize, r, useColors } from '../../src/theme';
 import { fetchOfficialNews } from '../../src/api';
 import { formatNewsDate, type NewsCategory, type NewsFeed } from '../../src/news';
 import { useTracked } from '../../src/store';
+import { InfoButton, InfoSheet, type InfoRow } from '../../src/ui';
 
 const NEWS_KEY = ['official-news'] as const;
 const emptyFeed: NewsFeed = { items: [], fetchedAt: null, available: false, isStale: true, failureCode: 'source-unavailable' };
@@ -20,6 +21,7 @@ function displayTime(timestamp: number, locale: string): string {
 export default function OfficialNews() {
   const colors = useColors();
   const { t, i18n } = useTranslation();
+  const [infoOpen, setInfoOpen] = useState(false);
   const queryClient = useQueryClient();
   const largeText = useTracked((state) => state.settings.largeText);
   const { data = emptyFeed, isLoading, isRefetching, refetch } = useQuery({
@@ -43,6 +45,11 @@ export default function OfficialNews() {
     : data.items.length > 0
       ? checkedAt ? t('newsStale', { time: checkedAt }) : t('newsCached')
       : unavailableText;
+  const infoRows: InfoRow[] = [
+    { text: t('newsSource'), tone: 'muted' },
+    { text: t('newsNoAlerts'), tone: 'warning' },
+    { text: t('disclaimer'), tone: 'muted' },
+  ];
 
   const openArticle = (url: string): void => {
     void Linking.openURL(url).catch(() => Alert.alert(t('news'), t('newsUnavailable')));
@@ -65,7 +72,11 @@ export default function OfficialNews() {
         contentContainerStyle={s.container}
         refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}
       >
-        <Text style={[s.title, { color: colors.ink, fontSize: fontSize(32, largeText) }]}>{t('news')}</Text>
+        <View style={s.head}>
+          <Text style={[s.title, { color: colors.ink, fontSize: fontSize(32, largeText) }]}>{t('news')}</Text>
+          <InfoButton onPress={() => setInfoOpen(true)} label={t('infoTitle')} />
+        </View>
+        <InfoSheet visible={infoOpen} onClose={() => setInfoOpen(false)} rows={infoRows} />
         <Text style={[s.intro, { color: colors.muted, fontSize: fontSize(14, largeText) }]}>{t('newsIntro')}</Text>
         <View style={[s.sourceBox, { backgroundColor: colors.surface }]}>
           <Feather name={data.available ? 'check-circle' : 'alert-circle'} size={18} color={data.available ? colors.success : colors.warning} />
@@ -107,11 +118,6 @@ export default function OfficialNews() {
                 <Text style={[s.open, { color: colors.accent }]}>{t('newsOpen')}</Text>
               </Pressable>
             ))}
-        <View style={[s.footer, { backgroundColor: colors.surface }]}>
-          <Text style={[s.footerText, { color: colors.muted }]}>{t('newsSource')}</Text>
-          <Text style={[s.footerText, { color: colors.warning }]}>{t('newsNoAlerts')}</Text>
-          <Text style={[s.footerText, { color: colors.muted }]}>{t('disclaimer')}</Text>
-        </View>
       </ScrollView>
     </SafeAreaView></ScreenMotion>
   );
@@ -119,7 +125,8 @@ export default function OfficialNews() {
 
 const s = StyleSheet.create({
   container: { padding: 24, paddingBottom: 36, gap: 12 },
-  title: { color: c.ink, fontSize: 32, fontWeight: '700', fontFamily: 'SpaceGrotesk_700Bold' },
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  title: { flex: 1, color: c.ink, fontSize: 32, fontWeight: '700', fontFamily: 'SpaceGrotesk_700Bold' },
   intro: { color: c.muted, lineHeight: 21 },
   sourceBox: { minHeight: 46, borderRadius: 14, paddingHorizontal: 14, flexDirection: 'row', gap: 9, alignItems: 'center' },
   status: { flex: 1, fontSize: 12, lineHeight: 17, fontWeight: '600' },
@@ -136,6 +143,4 @@ const s = StyleSheet.create({
   excerpt: { fontSize: 13, lineHeight: 19 },
   open: { fontSize: 13, fontWeight: '700', marginTop: 1 },
   officialLink: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 },
-  footer: { borderRadius: 16, padding: 14, gap: 7, marginTop: 6 },
-  footerText: { fontSize: 11, lineHeight: 16 },
 });

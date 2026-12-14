@@ -285,6 +285,10 @@ export function isPublishedBgPath(fromId: string, toId: string): boolean {
 export function isPublishedBgStation(stationId: string): boolean {
   return PUBLISHED_STATION_IDS.has(stationId) || LEGACY_PUBLISHED_STATION_IDS.has(stationId);
 }
+/** True when a station is part of the bundle that currently covers today's service date. */
+export function isCurrentTimetableStation(stationId: string): boolean {
+  return PUBLISHED_STATION_IDS.has(stationId);
+}
 
 /** Scheduled departure-hour buckets for one published run/date (one per hour, not per feed update). */
 export function scheduledServiceHours(trainNumber: number, serviceDate?: string): number[] {

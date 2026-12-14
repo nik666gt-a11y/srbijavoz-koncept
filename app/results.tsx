@@ -6,7 +6,7 @@ import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { c, fontSize, useColors } from '../src/theme';
 import { TIMETABLE_VERSION, bgVozNetworkPath, dayInfo, filterExpiredTimetableTrips, filterTrips, getCurrentPublishedTimetableInfo, getPublishedTimetableInfo, groundMinutesBetween, isPublishedBgStation, isPublishedBgTimetableValid, serviceDateKey, stationById, stationName, TrainType, Status } from '../src/data';
-import { TripCard } from '../src/ui';
+import { InfoButton, InfoSheet, TripCard, type InfoRow } from '../src/ui';
 import { useQuery } from '@tanstack/react-query';
 import { hasServer, trainApi } from '../src/api';
 import { useTranslation } from 'react-i18next';
@@ -43,6 +43,7 @@ export default function Results() {
   const { t, i18n } = useTranslation();
   const [sort, setSort] = useState<'time' | 'duration'>('time');
   const [filterOpen, setFilterOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [types, setTypes] = useState<TrainType[]>([]);
   const [statuses, setStatuses] = useState<Status[]>([]);
   const colors = useColors();
@@ -69,17 +70,29 @@ export default function Results() {
   const transferOptions = useMemo(() => timetableValid && !hasViableDirectTrip
     ? findPublishedTransferOptions(p.from, p.to, d, 5, nowMin, 5, now)
     : [], [timetableValid, hasViableDirectTrip, p.from, p.to, d, nowMin, selectedDate]);
+  const timetableNote = usesPublishedTimetable
+    ? timetableValid
+      ? t(timetableInfo.provisional ? 'publishedScheduleNote' : 'previousScheduleNote')
+      : t('publishedScheduleExpired', { from: timetableInfo.validFrom, to: timetableInfo.validTo })
+    : usesBgVozNetwork ? t('bgBranchScheduleUnavailable') : t('scheduleNotLoaded');
+  const infoRows: InfoRow[] = [
+    { text: timetableNote, tone: usesPublishedTimetable && (!timetableValid || timetableInfo.provisional) ? 'warning' : 'muted' },
+    ...(usesPublishedTimetable && timetableValid ? [{ text: t('timetableValidity', { version: timetableInfo.version, from: timetableInfo.validFrom, to: timetableInfo.validTo }), tone: 'muted' as const }] : []),
+    { text: !hasServer() ? t('liveNeedsServer') : feed.available ? t('liveConfigured') : t('liveFeedUnavailable'), tone: hasServer() && feed.available ? 'success' as const : 'warning' as const },
+  ];
   return (
     <ScreenMotion><SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
       <View style={s.head}>
-        <Pressable onPress={() => router.back()} accessibilityLabel="Nazad" style={s.back}>
+        <Pressable onPress={() => router.back()} accessibilityLabel={t('back')} style={s.back}>
           <Feather name="chevron-left" size={24} color={colors.ink} />
         </Pressable>
-        <View>
+        <View style={{ flex: 1 }}>
           <Text style={[s.title, { color: colors.ink, fontSize: fontSize(18, largeText) }]}>{stationName(stationById(p.from), i18n.language)} → {stationName(stationById(p.to), i18n.language)}</Text>
           <Text style={[s.sub, { color: colors.muted }]}>{dayInfo(d, i18n.language).label}</Text>
         </View>
+        <InfoButton onPress={() => setInfoOpen(true)} label={t('infoTitle')} />
       </View>
+      <InfoSheet visible={infoOpen} onClose={() => setInfoOpen(false)} rows={infoRows} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.stripScroll} contentContainerStyle={s.strip}>
         {Array.from({ length: 30 }, (_, o) => (
           <Pressable key={o} onPress={() => setD(o)} style={[s.day, { backgroundColor: colors.surface }, d === o && { backgroundColor: colors.ink }]}>
@@ -89,10 +102,7 @@ export default function Results() {
         ))}
       </ScrollView>
       <View style={s.sort}><Pressable accessibilityRole="button" onPress={() => setSort('time')}><Text style={[s.sortText, { color: colors.ink }]}>{t('sortTime')}</Text></Pressable><Pressable accessibilityRole="button" onPress={() => setSort('duration')}><Text style={[s.sortText, { color: colors.ink }]}>{t('sortDuration')}</Text></Pressable><Pressable accessibilityRole="button" onPress={() => setFilterOpen(true)}><Text style={[s.sortText, { color: colors.accent }]}>{t('filters')}{types.length + statuses.length ? ` · ${types.length + statuses.length}` : ''}</Text></Pressable></View>
-      <Text style={[s.note, { color: usesPublishedTimetable && (!timetableValid || timetableInfo.provisional) ? colors.warning : colors.muted }]}>{usesPublishedTimetable ? timetableValid ? t(timetableInfo.provisional ? 'publishedScheduleNote' : 'previousScheduleNote') : t('publishedScheduleExpired', { from: timetableInfo.validFrom, to: timetableInfo.validTo }) : usesBgVozNetwork ? t('bgBranchScheduleUnavailable') : t('scheduleNotLoaded')}</Text>
-      {usesPublishedTimetable && timetableValid && <Text style={[s.note, { color: colors.muted }]}>{t('timetableValidity', { version: timetableInfo.version, from: timetableInfo.validFrom, to: timetableInfo.validTo })}</Text>}
-      <Text style={[s.note, { color: hasServer() && feed.available ? colors.success : colors.warning }]}>{!hasServer() ? t('liveNeedsServer') : feed.available ? t('liveConfigured') : t('liveFeedUnavailable')}</Text>
-      {isError && loaded && (!usesPublishedTimetable || timetableValid) && <Text style={[s.offline, { color: colors.warning }]}>{t('noConnection')} · prikazani su sačuvani podaci</Text>}
+      {isError && loaded && (!usesPublishedTimetable || timetableValid) && <Text style={[s.offline, { color: colors.warning }]}>{t('noConnection')} · {t('savedDataShown')}</Text>}
       <FlashList
         data={trips}
         keyExtractor={(t) => t.id}

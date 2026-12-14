@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Animated, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { c, fontSize, r, useColors } from './theme';
@@ -11,6 +11,51 @@ import { MotionPressable } from './motion';
 import type { EnrichedTrip } from './live';
 import { sourceMark } from './live';
 import { routeColor, routeForTrip } from './routes';
+
+/** One service note rendered inside the compact (i) sheet. */
+export type InfoRow = { text: string; tone?: 'muted' | 'warning' | 'success' };
+
+export function InfoButton({ onPress, label }: { onPress: () => void; label: string }) {
+  const colors = useColors();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={6} style={[s.infoButton, { backgroundColor: colors.soft }]}>
+      <Feather name="info" size={18} color={colors.ink} />
+    </Pressable>
+  );
+}
+
+export function InfoSheet({ visible, onClose, rows }: { visible: boolean; onClose: () => void; rows: InfoRow[] }) {
+  const colors = useColors();
+  const { t } = useTranslation();
+  const toneColor = (tone: InfoRow['tone']): string => (
+    tone === 'warning' ? colors.warning : tone === 'success' ? colors.success : tone === 'muted' ? colors.muted : colors.ink
+  );
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={s.infoBackdrop}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('close')} onPress={onClose} style={StyleSheet.absoluteFill} />
+        <View style={[s.infoSheet, { backgroundColor: colors.surface }]}>
+          <View style={s.infoHead}>
+            <View style={s.infoTitleRow}>
+              <Feather name="info" size={18} color={colors.accent} />
+              <Text style={[s.infoTitle, { color: colors.ink }]}>{t('infoTitle')}</Text>
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('close')} onPress={onClose} style={s.infoClose}>
+              <Feather name="x" size={20} color={colors.ink} />
+            </Pressable>
+          </View>
+          <ScrollView style={s.infoScroll} contentContainerStyle={s.infoBody} showsVerticalScrollIndicator={false}>
+            {rows.map((row, index) => (
+              <View key={`${index}-${row.text}`} style={[s.infoRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider }]}>
+                <Text style={[s.infoText, { color: toneColor(row.tone) }]}>{row.text}</Text>
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
 
 export function StatusBadge({ trip }: { trip: Trip }) {
   const colors = useColors();
@@ -165,4 +210,15 @@ const s = StyleSheet.create({
   itemT: { fontSize: 16, color: c.ink },
   recentTitle: { paddingHorizontal: 24, paddingBottom: 8, fontSize: 13, fontWeight: '600' },
   nearest: { marginHorizontal: 24, marginBottom: 12, minHeight: 48, borderRadius: 14, paddingHorizontal: 14, flexDirection: 'row', gap: 10, alignItems: 'center' }, nearestText: { fontSize: 14, fontWeight: '600' },
+  infoButton: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  infoBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#00000066' },
+  infoSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28, maxHeight: '78%' },
+  infoHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  infoTitleRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  infoTitle: { fontSize: 18, fontWeight: '700' },
+  infoClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  infoScroll: { flexGrow: 0, flexShrink: 1 },
+  infoBody: { paddingTop: 6 },
+  infoRow: { paddingVertical: 10 },
+  infoText: { fontSize: 13, lineHeight: 20 },
 });

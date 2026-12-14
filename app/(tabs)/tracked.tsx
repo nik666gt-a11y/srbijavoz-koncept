@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { c, useColors } from '../../src/theme';
 import { Trip, getPublishedTimetableInfo, isPublishedBgStation, serviceDateKey, tripFromId } from '../../src/data';
-import { TripCard } from '../../src/ui';
+import { InfoButton, InfoSheet, TripCard, type InfoRow } from '../../src/ui';
 import { useTracked } from '../../src/store';
 import { useTranslation } from 'react-i18next';
 import { ScreenMotion } from '../../src/motion';
@@ -16,6 +16,7 @@ export default function Tracked() {
   const timetable = useTracked((s) => s.timetable);
   const colors = useColors();
   const { t } = useTranslation();
+  const [infoOpen, setInfoOpen] = useState(false);
   const [clock, setClock] = useState(Date.now());
   useEffect(() => {
     const timer = setInterval(() => setClock(Date.now()), 30_000);
@@ -34,16 +35,23 @@ export default function Tracked() {
   const expiredScheduleMessage = expiredTrackedServiceDate
     ? t('publishedScheduleExpired', { from: timetable.validFrom, to: timetable.validTo })
     : null;
+  const infoRows: InfoRow[] = [
+    { text: t('timetableValidity', { version: timetable.version, from: timetable.validFrom, to: timetable.validTo }), tone: 'muted' },
+    { text: t('disclaimer'), tone: 'muted' },
+  ];
   return (
     <ScreenMotion><SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
-      <Text style={[s.h1, { color: colors.ink }]}>{t('tracked')}</Text>
+      <View style={s.head}>
+        <Text style={[s.h1, { color: colors.ink }]}>{t('tracked')}</Text>
+        <InfoButton onPress={() => setInfoOpen(true)} label={t('infoTitle')} />
+      </View>
+      <InfoSheet visible={infoOpen} onClose={() => setInfoOpen(false)} rows={infoRows} />
       <FlashList
         data={trips}
         keyExtractor={(t) => t.id}
         contentContainerStyle={{ padding: 24, gap: 12 }}
         ListHeaderComponent={expiredScheduleMessage && trips.length > 0 ? <Text style={[s.note, { color: colors.warning }]}>{expiredScheduleMessage}</Text> : null}
         ListEmptyComponent={<View><Text style={[s.empty, { color: expiredScheduleMessage ? colors.warning : colors.muted }]}>{expiredScheduleMessage ?? t('trackingEmpty')}</Text><Pressable accessibilityRole="button" onPress={() => router.push('/')} style={s.button}><Text style={s.buttonText}>{t('find')}</Text></Pressable></View>}
-        ListFooterComponent={<Text style={[s.note, { color: colors.muted }]}>{t('disclaimer')}</Text>}
         renderItem={({ item }) => <TripCard trip={item} onPress={() => router.push(`/trip/${item.id}`)} />}
       />
     </SafeAreaView></ScreenMotion>
@@ -51,7 +59,8 @@ export default function Tracked() {
 }
 
 const s = StyleSheet.create({
-  h1: { fontSize: 32, fontWeight: '700', color: c.ink, paddingHorizontal: 24, paddingTop: 16 },
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 24, paddingTop: 16 },
+  h1: { fontSize: 32, fontWeight: '700', color: c.ink },
   empty: { color: c.muted, textAlign: 'center', marginTop: 32, fontSize: 15 },
   note: { color: c.muted, fontSize: 12, textAlign: 'center', marginTop: 24 },
   button: { marginTop: 16, minHeight: 48, borderRadius: 14, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }, buttonText: { color: '#fff', fontWeight: '600' },
