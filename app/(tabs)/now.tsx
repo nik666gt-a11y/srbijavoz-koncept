@@ -163,6 +163,14 @@ export default function NowDepartures() {
           <Pressable accessibilityRole="button" accessibilityLabel={t('locateStation')} onPress={() => void locate()} disabled={locating} style={[s.locate, { backgroundColor: colors.soft }]}><Feather name="crosshair" size={18} color={colors.ink} /><Text style={[s.locateText, { color: colors.ink }]}>{locating ? t('findingLocation') : t('locateStation')}</Text></Pressable>
         </View>
         <StationPickerModal visible={pickerOpen} onClose={() => setPickerOpen(false)} onChange={setStationId} />
+        <Pressable accessibilityRole="button" accessibilityLabel={t('networkMapOpen')} onPress={() => router.push('/network')} style={[s.mapButton, { backgroundColor: colors.surface }]}>
+          <View style={[s.mapIcon, { backgroundColor: colors.soft }]}><Feather name="map" size={18} color={colors.ink} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={[s.mapTitle, { color: colors.ink, fontSize: fontSize(16, settings.largeText) }]}>{t('networkMapOpen')}</Text>
+            <Text style={[s.mapSub, { color: colors.muted }]}>{t('networkMapHint')}</Text>
+          </View>
+          <Feather name="chevron-right" size={20} color={colors.muted} />
+        </Pressable>
         <Text style={[s.serverNote, { color: liveStatusColor }]}>{liveStatusText}</Text>
         <Text style={[s.serverNote, { color: timetableInfoColor }]}>{timetableInfo}</Text>
         {isPublishedBgStation(stationId) && timetableValid && <Text style={[s.serverNote, { color: colors.warning }]}>{t(currentTimetableInfo.provisional ? 'publishedScheduleNote' : 'previousScheduleNote')}</Text>}
@@ -211,6 +219,9 @@ const s = StyleSheet.create({
   h1: { fontSize: 32, fontWeight: '700', fontFamily: 'SpaceGrotesk_700Bold' }, intro: { fontSize: 14, marginTop: -8 },
   station: { minHeight: 86, borderRadius: r.card, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 8 },
   stationMain: { flex: 1, minHeight: 46, justifyContent: 'center' },
+  mapButton: { minHeight: 64, borderRadius: r.card, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  mapIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  mapTitle: { fontWeight: '700' }, mapSub: { fontSize: 12, marginTop: 2 },
   stationRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   label: { fontSize: 12 }, stationName: { fontSize: 20, fontWeight: '700', marginTop: 4 },
   locate: { minHeight: 46, maxWidth: 154, borderRadius: 14, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 }, locateText: { fontSize: 12, fontWeight: '600', flexShrink: 1 },

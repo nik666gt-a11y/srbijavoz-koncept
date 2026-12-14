@@ -14,14 +14,23 @@ import { useTracked } from '../src/store';
 import { ScreenMotion } from '../src/motion';
 import { applyLive, buildAlternative } from '../src/live';
 import { findPublishedTransferOptions, type TransferOption } from '../src/transfers';
+import { routeColor, routeForTrip } from '../src/routes';
 
 function TransferOptionCard({ option, onPress }: { option: TransferOption; onPress: () => void }) {
   const colors = useColors();
   const { t, i18n } = useTranslation();
+  const firstRoute = routeForTrip(option.first);
+  const secondRoute = routeForTrip(option.second);
   return <Pressable accessibilityRole="button" onPress={onPress} style={[s.transfer, { backgroundColor: colors.surface, borderColor: colors.divider }]}>
-    <Text style={[s.replacementTitle, { color: colors.ink }]}>{option.first.number} · {fmtTime(option.first.depart)} → {stationName(option.via, i18n.language)} {fmtTime(option.first.arrive)}</Text>
+    <View style={s.transferLeg}>
+      {firstRoute ? <View style={[s.routeDot, { backgroundColor: routeColor(firstRoute, colors) }]} /> : null}
+      <Text style={[s.replacementTitle, { color: colors.ink }]}>{option.first.number} · {fmtTime(option.first.depart)} → {stationName(option.via, i18n.language)} {fmtTime(option.first.arrive)}</Text>
+    </View>
     <Text style={[s.transferSlack, { color: option.slackMin < 8 ? colors.warning : colors.success }]}>{t('transferSafe')} · {option.slackMin} min</Text>
-    <Text style={[s.replacementTitle, { color: colors.ink }]}>{option.second.number} · {fmtTime(option.second.depart)} → {stationName(option.second.to, i18n.language)} {fmtTime(option.second.arrive)}</Text>
+    <View style={s.transferLeg}>
+      {secondRoute ? <View style={[s.routeDot, { backgroundColor: routeColor(secondRoute, colors) }]} /> : null}
+      <Text style={[s.replacementTitle, { color: colors.ink }]}>{option.second.number} · {fmtTime(option.second.depart)} → {stationName(option.second.to, i18n.language)} {fmtTime(option.second.arrive)}</Text>
+    </View>
   </Pressable>;
 }
 
@@ -114,6 +123,6 @@ const s = StyleSheet.create({
   dom: { fontSize: 22, fontWeight: '700', color: c.ink, fontFamily: 'SpaceGrotesk_700Bold' },
   sort: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 12 }, sortText: { color: c.ink, fontSize: 14, padding: 8 }, note: { color: c.muted, textAlign: 'center', padding: 12, fontSize: 12 },
   offline: { color: c.warning, textAlign: 'center', paddingVertical: 6, fontSize: 13, fontWeight: '600' },
-  replacement: { borderWidth: 1, borderRadius: 18, padding: 14, gap: 8 }, replacementTitle: { fontSize: 15, fontWeight: '700' }, altText: { fontSize: 14, fontWeight: '600' }, altLink: { minHeight: 44, borderRadius: 12, paddingHorizontal: 12, justifyContent: 'center' }, transfer: { borderWidth: 1, borderRadius: 18, padding: 14, gap: 7 }, transferSlack: { fontSize: 12, fontWeight: '700' },
+  replacement: { borderWidth: 1, borderRadius: 18, padding: 14, gap: 8 }, replacementTitle: { fontSize: 15, fontWeight: '700' }, altText: { fontSize: 14, fontWeight: '600' }, altLink: { minHeight: 44, borderRadius: 12, paddingHorizontal: 12, justifyContent: 'center' }, transfer: { borderWidth: 1, borderRadius: 18, padding: 14, gap: 7 }, transferLeg: { flexDirection: 'row', alignItems: 'center', gap: 7 }, routeDot: { width: 8, height: 8, borderRadius: 4 }, transferSlack: { fontSize: 12, fontWeight: '700' },
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#00000066' }, sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24 }, sheetHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, sheetTitle: { fontSize: 22, fontWeight: '700' }, close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, filterLabel: { marginTop: 10, marginBottom: 4, fontSize: 13, fontWeight: '600' }, filterRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, filterText: { fontSize: 15 }, sheetActions: { flexDirection: 'row', gap: 12, marginTop: 12 }, reset: { flex: 1, minHeight: 48, justifyContent: 'center', alignItems: 'center', backgroundColor: c.soft, borderRadius: 14 }, apply: { flex: 2, minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 14 }, applyText: { color: '#fff', fontWeight: '600' },
 });

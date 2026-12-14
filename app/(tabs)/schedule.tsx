@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { useTracked } from '../../src/store';
 import { applyLive, nowFraction } from '../../src/live';
 import { ScreenMotion } from '../../src/motion';
+import { routeColor, routeForTrip } from '../../src/routes';
 
 export default function Schedule() {
   const router = useRouter();
@@ -54,17 +55,22 @@ export default function Schedule() {
         contentContainerStyle={{ padding: 24, gap: 8 }}
         ListEmptyComponent={isPublishedBgStation(st) && !timetableValid ? null : <Text style={[s.empty, { color: colors.muted }]}>{isBgVozStation(st) && !isPublishedBgStation(st) ? t('bgBranchScheduleUnavailable') : t('noDepartures')}</Text>}
         refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}
-        renderItem={({ item }) => (
-          <Pressable onPress={() => router.push(`/trip/${item.id}`)} style={[s.row, { backgroundColor: colors.surface, borderLeftWidth: item.status === 'cancelled' ? 4 : 0, borderLeftColor: colors.accent }]}>
+        renderItem={({ item }) => {
+          const route = routeForTrip(item);
+          const routeTint = route ? routeColor(route, colors) : undefined;
+          return <Pressable onPress={() => router.push(`/trip/${item.id}`)} style={[s.row, { backgroundColor: colors.surface, borderLeftWidth: routeTint || item.status === 'cancelled' ? 4 : 0, borderLeftColor: item.status === 'cancelled' ? colors.accent : routeTint ?? colors.accent }]}>
             <View style={{ width: 72 }}><Text style={[s.time, { color: colors.ink, fontSize: fontSize(20, largeText) }]}>{fmt(arrivals ? item.arrive : item.depart)}</Text><Text style={[s.source, { color: colors.muted }]}>{item.source === 'feed' ? t('sourceFeed', { time: item.sourceTime ?? '' }) : t('sourceSchedule')}</Text></View>
             <View style={{ flex: 1 }}>
-              <Text style={[s.dest, { color: colors.ink }]}>{arrivals ? item.from.name : item.to.name}</Text>
+              <View style={s.destRow}>
+                {routeTint ? <View style={[s.routeDot, { backgroundColor: routeTint }]} /> : null}
+                <Text style={[s.dest, { color: colors.ink }]}>{arrivals ? item.from.name : item.to.name}</Text>
+              </View>
               <Text style={[s.sub, { color: colors.muted }]}>{item.type} {item.number}{item.platform ? ` · ${t('platform', { number: item.platform })}` : ''}</Text>
               {item.live?.reason ? <Text style={[s.sub, { color: item.status === 'cancelled' ? colors.accent : colors.muted }]}>{item.live.reason}</Text> : null}
             </View>
             <StatusBadge trip={item} />
-          </Pressable>
-        )}
+          </Pressable>;
+        }}
       />
     </SafeAreaView></ScreenMotion>
   );
@@ -75,6 +81,8 @@ const s = StyleSheet.create({
   pick: { marginHorizontal: 24, marginTop: 12, backgroundColor: c.surface, borderRadius: r.card, paddingHorizontal: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: c.surface, borderRadius: 16, padding: 14, minHeight: 64 },
   time: { fontSize: 20, fontWeight: '700', color: c.ink, width: 72 }, source: { fontSize: 9, lineHeight: 12 },
+  destRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  routeDot: { width: 8, height: 8, borderRadius: 4 },
   dest: { fontSize: 16, fontWeight: '600', color: c.ink },
   sub: { fontSize: 12, color: c.muted },
   empty: { color: c.muted, textAlign: 'center', marginTop: 32 },

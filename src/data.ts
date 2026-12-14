@@ -29,6 +29,8 @@ export type OfficialTripRef = {
 export type Trip = {
   id: string; number: number; type: TrainType; from: Station; to: Station;
   depart: number; arrive: number; duration: number;
+  /** Official bundle group, e.g. "batajnica-ovca" or "ovca-resnik". */
+  group?: string;
   status: Status; delay: number; platform?: number; dayOffset: number; stops: Stop[]; publishedSchedule?: boolean;
   /** False for station-board rows where only the selected-station time is published. */
   arrivalKnown?: boolean;
@@ -412,7 +414,7 @@ function generatePublishedBgVoz(from: Station, to: Station, dayOffset: number, n
     const stops = selectedStops.map((stop) => ({ station: stationById(stop.stationId), time: stop.time, ...(stop.departureTime !== undefined ? { departureTime: stop.departureTime } : {}) }));
     return [{
       id: `${from.id}~${to.id}~${dayOffset}~bg${run.number}`, number: run.number, type: 'BG:VOZ' as const,
-      from, to, depart: departure, arrive: arrival, duration: arrival - departure,
+      from, to, depart: departure, arrive: arrival, duration: arrival - departure, group: run.group,
       status: 'scheduled' as const, delay: 0, dayOffset, stops, publishedSchedule: true,
       ...(run.officialNote ? { officialNote: run.officialNote } : {}),
     }];

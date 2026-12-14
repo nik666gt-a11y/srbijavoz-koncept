@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { MotionPressable } from './motion';
 import type { EnrichedTrip } from './live';
 import { sourceMark } from './live';
+import { routeColor, routeForTrip } from './routes';
 
 export function StatusBadge({ trip }: { trip: Trip }) {
   const colors = useColors();
@@ -42,9 +43,11 @@ export function TripCard({ trip, onPress }: { trip: Trip & Partial<Pick<Enriched
     lastPlatform.current = currentPlatform;
   }, [currentPlatform, pulse]);
   const source = trip.source ? sourceMark(trip as EnrichedTrip) : t('sourceSchedule');
+  const route = routeForTrip(trip);
+  const routeTint = route ? routeColor(route, colors) : undefined;
   return (
     <Animated.View style={{ opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.62] }) }}>
-      <MotionPressable onPress={onPress} accessibilityRole="button" style={[s.card, { backgroundColor: colors.surface, borderLeftWidth: trip.status === 'cancelled' ? 4 : 0, borderLeftColor: colors.accent }]}>
+      <MotionPressable onPress={onPress} accessibilityRole="button" style={[s.card, { backgroundColor: colors.surface, borderLeftWidth: routeTint || trip.status === 'cancelled' ? 4 : 0, borderLeftColor: trip.status === 'cancelled' ? colors.accent : routeTint ?? colors.accent }]}>
         <View style={s.row}>
           <View style={{ alignItems: 'flex-start' }}><Text style={[s.time, { color: colors.ink, fontSize: fontSize(28, largeText) }]}>{fmt(trip.depart)}</Text><Text style={[s.source, { color: colors.muted }]}>{source}</Text></View>
           <View style={s.line}><View style={s.dot} /></View>
@@ -54,7 +57,10 @@ export function TripCard({ trip, onPress }: { trip: Trip & Partial<Pick<Enriched
           <Text style={[s.sub, { color: colors.muted, fontSize: fontSize(14, largeText) }]}>{dur(trip.duration)} · {t('direct')}</Text>
         </View>
         <View style={[s.row, { marginTop: 8 }]}>
-          <View style={[s.pill, { backgroundColor: colors.soft }]}><Text style={[s.pillT, { color: colors.ink }]}>{trip.type} {trip.number}</Text></View>
+          <View style={[s.pill, { backgroundColor: colors.soft }]}>
+            {routeTint ? <View style={[s.routeDot, { backgroundColor: routeTint }]} /> : null}
+            <Text style={[s.pillT, { color: colors.ink }]}>{trip.type} {trip.number}</Text>
+          </View>
           <StatusBadge trip={trip} />
         </View>
         {trip.live?.reason ? <Text style={[s.liveReason, { color: trip.status === 'cancelled' ? colors.accent : colors.muted }]}>{trip.live.reason}</Text> : null}
@@ -119,7 +125,7 @@ export function StationField({ label, value, onChange, accent }: {
 }) {
   const colors = useColors();
   const [open, setOpen] = useState(false);
-  const { t, i18n } = useTranslation();
+  const { i18n } = useTranslation();
   const largeText = useTracked((state) => state.settings.largeText);
   return (
     <>
@@ -145,8 +151,9 @@ const s = StyleSheet.create({
   sub: { fontSize: 14, color: c.muted },
   source: { fontSize: 10, lineHeight: 13, marginTop: 1 },
   liveReason: { fontSize: 12, lineHeight: 17, fontWeight: '500', marginTop: 8 },
-  pill: { backgroundColor: c.soft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
+  pill: { backgroundColor: c.soft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 6 },
   pillT: { fontSize: 12, fontWeight: '600', color: c.ink },
+  routeDot: { width: 8, height: 8, borderRadius: 4 },
   field: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 64, paddingHorizontal: 4 },
   mark: { width: 10, height: 10, borderRadius: 5 },
   fl: { fontSize: 12, color: c.muted },
