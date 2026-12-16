@@ -182,13 +182,14 @@ export function StationPickerModal({ visible, onClose, onChange }: { visible: bo
         <View style={s.mh}>
           <TextInput
             autoFocus
+            accessibilityLabel={t('stationSearch')}
             placeholder={t('stationSearch')}
             placeholderTextColor={colors.muted}
             value={q}
             onChangeText={setQ}
             style={[s.input, { backgroundColor: colors.surface, color: colors.ink }]}
           />
-          <Pressable onPress={close} accessibilityLabel={t('close')} style={s.x}>
+          <Pressable onPress={close} accessibilityRole="button" accessibilityLabel={t('close')} style={s.x}>
             <Feather name="x" size={24} color={colors.ink} />
           </Pressable>
         </View>
@@ -227,6 +228,7 @@ export function StationPickerModal({ visible, onClose, onChange }: { visible: bo
           keyboardShouldPersistTaps="handled"
           renderItem={({ item }) => (
             <Pressable
+              accessibilityRole="button"
               onPress={() => {
                 if (stationClosedNow(item)) {
                   Alert.alert(t('stationClosed'), t('stationClosedNotice'));

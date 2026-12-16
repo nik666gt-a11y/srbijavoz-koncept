@@ -273,7 +273,7 @@ export default function TripDetail() {
         <OfflineBanner />
         <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: 40 }}>
           <View style={s.headRow}>
-            <Pressable onPress={() => router.back()} accessibilityLabel={t('back')} style={s.back}>
+            <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={t('back')} style={s.back}>
               <Feather name="chevron-left" size={24} color={colors.ink} />
             </Pressable>
             <InfoButton onPress={() => setInfoOpen(true)} label={t('infoTitle')} />
@@ -396,7 +396,7 @@ export default function TripDetail() {
               <>
                 <Text style={[s.reliability, { color: colors.ink }]}>{t('reliabilityDelayed', { percent: reliability.pctDelayed })}</Text>
                 <Text style={[s.small, { color: colors.muted }]}>
-                  {t('reliabilityAverage', { minutes: reliability.avgDelayMin })} · {reliability.count} opažanja
+                  {t('reliabilityAverage', { minutes: reliability.avgDelayMin })} · {t('reliabilityCount', { count: reliability.count })}
                 </Text>
               </>
             ) : (

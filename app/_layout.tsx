@@ -17,6 +17,7 @@ import '../src/i18n';
 import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
 import { SpaceGrotesk_500Medium, SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
 import { ColorsProvider, darkColors, lightColors } from '../src/theme';
+import { ErrorBoundary } from '../src/ErrorBoundary';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 2, retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 8000), staleTime: 30_000 } } });
 const persister = createAsyncStoragePersister({ storage: AsyncStorage });
@@ -115,7 +116,9 @@ export default function Root() {
     <PersistQueryClientProvider client={queryClient} persistOptions={{ persister, maxAge: 24 * 60 * 60 * 1000 }}>
       <ColorsProvider value={dark ? darkColors : lightColors}>
         <StatusBar style={dark ? 'light' : 'dark'} />
-        <Stack screenOptions={{ headerShown: false, animation: reduceMotion === false ? 'fade_from_bottom' : 'none', animationDuration: 220 }} />
+        <ErrorBoundary>
+          <Stack screenOptions={{ headerShown: false, animation: reduceMotion === false ? 'fade_from_bottom' : 'none', animationDuration: 220 }} />
+        </ErrorBoundary>
       </ColorsProvider>
     </PersistQueryClientProvider>
   ) : null;

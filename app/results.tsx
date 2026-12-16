@@ -117,7 +117,7 @@ export default function Results() {
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
         <OfflineBanner />
         <View style={s.head}>
-          <Pressable onPress={() => router.back()} accessibilityLabel={t('back')} style={s.back}>
+          <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={t('back')} style={s.back}>
             <Feather name="chevron-left" size={24} color={colors.ink} />
           </Pressable>
           <View style={{ flex: 1 }}>
@@ -215,7 +215,7 @@ export default function Results() {
             usesPublishedTimetable && !timetableValid ? null : isLoading ? (
               <Text style={[s.note, { color: colors.muted }]}>{t('loading')}</Text>
             ) : isError ? (
-              <Pressable onPress={() => void refetch()}>
+              <Pressable accessibilityRole="button" onPress={() => void refetch()}>
                 <Text style={[s.note, { color: colors.accent }]}>{t('retry')}</Text>
               </Pressable>
             ) : (
@@ -231,7 +231,7 @@ export default function Results() {
             <View style={[s.sheet, { backgroundColor: colors.surface }]}>
               <View style={s.sheetHead}>
                 <Text style={[s.sheetTitle, { color: colors.ink }]}>{t('filters')}</Text>
-                <Pressable accessibilityLabel={t('close')} onPress={() => setFilterOpen(false)} style={s.close}>
+                <Pressable accessibilityRole="button" accessibilityLabel={t('close')} onPress={() => setFilterOpen(false)} style={s.close}>
                   <Feather name="x" size={22} color={colors.ink} />
                 </Pressable>
               </View>
@@ -240,7 +240,7 @@ export default function Results() {
                 <Pressable
                   key={type}
                   accessibilityRole="checkbox"
-                  accessibilityState={{ checked: types.includes(type) }}
+                  accessibilityState={{ checked: effectiveTypes.includes(type) }}
                   onPress={() => setTypes((prev) => (prev.includes(type) ? prev.filter((x) => x !== type) : [...prev, type]))}
                   style={s.filterRow}
                 >
@@ -270,6 +270,7 @@ export default function Results() {
               ))}
               <View style={s.sheetActions}>
                 <Pressable
+                  accessibilityRole="button"
                   onPress={() => {
                     setTypes([]);
                     setStatuses([]);
@@ -278,7 +279,7 @@ export default function Results() {
                 >
                   <Text style={{ color: colors.ink }}>{t('clear')}</Text>
                 </Pressable>
-                <Pressable onPress={() => setFilterOpen(false)} style={[s.apply, { backgroundColor: colors.accent }]}>
+                <Pressable accessibilityRole="button" onPress={() => setFilterOpen(false)} style={[s.apply, { backgroundColor: colors.accent }]}>
                   <Text style={s.applyText}>{t('showTrains', { count: trips.length })}</Text>
                 </Pressable>
               </View>

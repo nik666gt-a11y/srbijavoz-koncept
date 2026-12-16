@@ -63,7 +63,13 @@ export default function SettingsScreen() {
           <Text style={[s.label, { color: colors.muted }]}>{t('theme')}</Text>
           <View style={s.choices}>
             {(['light', 'dark', 'system'] as const).map((theme) => (
-              <Pressable key={theme} onPress={() => setSettings({ theme })} style={[s.chip, { backgroundColor: settings.theme === theme ? colors.ink : colors.surface }]}>
+              <Pressable
+                key={theme}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: settings.theme === theme }}
+                onPress={() => setSettings({ theme })}
+                style={[s.chip, { backgroundColor: settings.theme === theme ? colors.ink : colors.surface }]}
+              >
                 <Text style={[s.text, { color: settings.theme === theme ? colors.bg : colors.ink }]}>{t(theme)}</Text>
               </Pressable>
             ))}
@@ -112,6 +118,8 @@ export default function SettingsScreen() {
               {[5, 10, 15, 20].map((minutes) => (
                 <Pressable
                   key={minutes}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: myRoute.warnMinutes === minutes }}
                   onPress={() => setMyRoute({ ...myRoute, warnMinutes: minutes })}
                   style={[s.miniChip, { backgroundColor: myRoute.warnMinutes === minutes ? colors.ink : colors.bg }]}
                 >
@@ -124,6 +132,8 @@ export default function SettingsScreen() {
               {[5, 10, 15].map((minutes) => (
                 <Pressable
                   key={minutes}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: myRoute.walkMinutes === minutes }}
                   onPress={() => setMyRoute({ ...myRoute, walkMinutes: minutes })}
                   style={[s.miniChip, { backgroundColor: myRoute.walkMinutes === minutes ? colors.ink : colors.bg }]}
                 >
@@ -152,10 +162,10 @@ export default function SettingsScreen() {
             <Text style={[s.text, { color: colors.ink }]}>{t('quietHoursOn')}</Text>
             <Text style={[s.text, { color: colors.ink }]}>{settings.quietHours.enabled ? '✓' : '○'}</Text>
           </Pressable>
-          <Pressable onPress={clearRecent} style={[s.row, { backgroundColor: colors.surface }]}>
+          <Pressable accessibilityRole="button" onPress={clearRecent} style={[s.row, { backgroundColor: colors.surface }]}>
             <Text style={[s.text, { color: colors.ink }]}>{t('clearSearch')}</Text>
           </Pressable>
-          <Pressable onPress={clearData} style={[s.row, { backgroundColor: colors.surface }]}>
+          <Pressable accessibilityRole="button" onPress={clearData} style={[s.row, { backgroundColor: colors.surface }]}>
             <Text style={[s.text, { color: colors.ink }]}>{t('clearData')}</Text>
           </Pressable>
           <Text style={[s.label, { color: colors.muted }]}>{t('about')}</Text>

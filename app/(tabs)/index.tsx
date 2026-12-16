@@ -80,16 +80,22 @@ export default function Home() {
             </Pressable>
             <View style={s.days}>
               {[0, 1, 2].map((d) => (
-                <Pressable key={d} onPress={() => setDay(d)} style={[s.chip, { backgroundColor: colors.bg }, day === d && { backgroundColor: colors.ink }]}>
+                <Pressable
+                  key={d}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: day === d }}
+                  onPress={() => setDay(d)}
+                  style={[s.chip, { backgroundColor: colors.bg }, day === d && { backgroundColor: colors.ink }]}
+                >
                   <Text style={[s.chipT, { color: colors.ink }, day === d && { color: colors.bg }]}>{dayInfo(d, i18n.language).label}</Text>
                 </Pressable>
               ))}
-              <Pressable onPress={() => setDateOpen(true)} style={[s.chip, { backgroundColor: colors.soft }]}>
+              <Pressable accessibilityRole="button" onPress={() => setDateOpen(true)} style={[s.chip, { backgroundColor: colors.soft }]}>
                 <Text style={[s.chipT, { color: colors.ink }]}>{day > 2 ? dayInfo(day, i18n.language).label : t('otherDate')}</Text>
               </Pressable>
             </View>
             {same && <Text style={s.err}>{t('sameStations')}</Text>}
-            <Pressable disabled={same} onPress={() => go(from, to)} style={[s.btn, same && { opacity: 0.4 }]}>
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: same }} disabled={same} onPress={() => go(from, to)} style={[s.btn, same && { opacity: 0.4 }]}>
               <Text style={s.btnT}>{t('find')}</Text>
             </Pressable>
           </View>
@@ -118,7 +124,7 @@ export default function Home() {
           <Text style={[s.cap, { color: colors.muted }]}>{t('frequentRoutes')}</Text>
           <View style={s.chips}>
             {ROUTES.map(([f, toId]) => (
-              <Pressable key={`${f}-${toId}`} onPress={() => go(f, toId)} style={[s.rc, { backgroundColor: colors.soft }]}>
+              <Pressable key={`${f}-${toId}`} accessibilityRole="button" onPress={() => go(f, toId)} style={[s.rc, { backgroundColor: colors.soft }]}>
                 <Text style={[s.chipT, { color: colors.ink }]}>
                   {stationName(stationById(f), i18n.language)} – {stationName(stationById(toId), i18n.language)}
                 </Text>
@@ -131,9 +137,9 @@ export default function Home() {
               <Text style={[s.cap, { color: colors.muted }]}>{t('recentRoutes')}</Text>
               <View style={s.chips}>
                 {recents.slice(0, 5).map((item) => (
-                  <Pressable key={`${item.from}-${item.to}`} onPress={() => go(item.from, item.to)} style={[s.rc, { backgroundColor: colors.soft }]}>
+                  <Pressable key={`${item.from}-${item.to}`} accessibilityRole="button" onPress={() => go(item.from, item.to)} style={[s.rc, { backgroundColor: colors.soft }]}>
                     <Text style={[s.chipT, { color: colors.ink }]}>
-                      {stationById(item.from).name} – {stationById(item.to).name}
+                      {stationName(stationById(item.from), i18n.language)} – {stationName(stationById(item.to), i18n.language)}
                     </Text>
                   </Pressable>
                 ))}
@@ -153,6 +159,8 @@ export default function Home() {
               {Array.from({ length: 30 }, (_, offset) => (
                 <Pressable
                   key={offset}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: day === offset }}
                   onPress={() => {
                     setDay(offset);
                     setDateOpen(false);

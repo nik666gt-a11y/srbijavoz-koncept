@@ -156,6 +156,7 @@ export default function Schedule() {
             const routeTint = route ? routeColor(route, colors) : undefined;
             return (
               <Pressable
+                accessibilityRole="button"
                 onPress={() => router.push(`/trip/${item.id}`)}
                 style={[
                   s.row,
