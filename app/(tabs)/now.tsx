@@ -19,7 +19,7 @@ import {
 } from '../../src/data';
 import { hasServer, trainApi } from '../../src/api';
 import { applyLive, countdownMin, type LiveUpdate } from '../../src/live';
-import { InfoButton, InfoSheet, StationPickerModal, TripCard, type InfoRow } from '../../src/ui';
+import { InfoButton, InfoSheet, OfflineBanner, StationPickerModal, TripCard, type InfoRow } from '../../src/ui';
 import { locateNearestStation } from '../../src/station-location';
 import { useTracked } from '../../src/store';
 import { useQuery } from '@tanstack/react-query';
@@ -159,6 +159,7 @@ export default function NowDepartures() {
   return (
     <ScreenMotion>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
+        <OfflineBanner />
         <ScrollView contentContainerStyle={s.container}>
           <View style={s.head}>
             <Text style={[s.h1, { color: colors.ink, fontSize: fontSize(32, settings.largeText) }]}>{t('sadaPolazim')}</Text>

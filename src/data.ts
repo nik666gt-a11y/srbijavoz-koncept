@@ -49,6 +49,9 @@ export type Trip = {
   officialRef?: OfficialTripRef;
 };
 
+/** Train types backed by the active published timetable bundle. */
+export const ACTIVE_BUNDLE_TRAIN_TYPES: readonly TrainType[] = ['BG:VOZ'];
+
 export type TripFilters = { types: TrainType[]; statuses: Status[]; sort: 'time' | 'duration' };
 export function filterTrips(trips: Trip[], filters: TripFilters): Trip[] {
   return trips

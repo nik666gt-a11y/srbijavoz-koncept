@@ -9,7 +9,7 @@ import { c, fontSize, r, useColors } from '../../src/theme';
 import { fetchOfficialNews } from '../../src/api';
 import { formatNewsDate, type NewsCategory, type NewsFeed } from '../../src/news';
 import { useTracked } from '../../src/store';
-import { InfoButton, InfoSheet, type InfoRow } from '../../src/ui';
+import { InfoButton, InfoSheet, OfflineBanner, type InfoRow } from '../../src/ui';
 
 const NEWS_KEY = ['official-news'] as const;
 const emptyFeed: NewsFeed = { items: [], fetchedAt: null, available: false, isStale: true, failureCode: 'source-unavailable' };
@@ -72,6 +72,7 @@ export default function OfficialNews() {
   return (
     <ScreenMotion>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
+        <OfflineBanner />
         <ScrollView contentContainerStyle={s.container} refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}>
           <View style={s.head}>
             <Text style={[s.title, { color: colors.ink, fontSize: fontSize(32, largeText) }]}>{t('news')}</Text>

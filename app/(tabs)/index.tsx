@@ -5,7 +5,7 @@ import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { c, fontSize, r, useColors } from '../../src/theme';
 import { BG_VOZ_ROUTES, dayInfo, stationById, stationName } from '../../src/data';
-import { InfoButton, InfoSheet, StationField, type InfoRow } from '../../src/ui';
+import { InfoButton, InfoSheet, OfflineBanner, StationField, type InfoRow } from '../../src/ui';
 import { useTracked } from '../../src/store';
 import { useTranslation } from 'react-i18next';
 import { ScreenMotion } from '../../src/motion';
@@ -50,6 +50,7 @@ export default function Home() {
   return (
     <ScreenMotion>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
+        <OfflineBanner />
         <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: 40 }}>
           <View style={s.brandRow}>
             <View style={s.brand}>

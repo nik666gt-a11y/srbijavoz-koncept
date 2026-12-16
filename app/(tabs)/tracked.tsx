@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { c, useColors } from '../../src/theme';
 import { Trip, getPublishedTimetableInfo, isPublishedBgStation, serviceDateKey, tripFromId } from '../../src/data';
-import { InfoButton, InfoSheet, TripCard, type InfoRow } from '../../src/ui';
+import { InfoButton, InfoSheet, OfflineBanner, TripCard, type InfoRow } from '../../src/ui';
 import { useTracked } from '../../src/store';
 import { useTranslation } from 'react-i18next';
 import { ScreenMotion } from '../../src/motion';
@@ -37,6 +37,7 @@ export default function Tracked() {
   return (
     <ScreenMotion>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
+        <OfflineBanner />
         <View style={s.head}>
           <Text style={[s.h1, { color: colors.ink }]}>{t('tracked')}</Text>
           <InfoButton onPress={() => setInfoOpen(true)} label={t('infoTitle')} />

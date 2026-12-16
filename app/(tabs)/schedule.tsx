@@ -1,16 +1,30 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View, RefreshControl } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View, RefreshControl } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { c, fontSize, r, useColors } from '../../src/theme';
-import { TIMETABLE_VERSION, fmt, getCurrentPublishedTimetableInfo, getPublishedTimetableInfo, isBgVozStation, isPublishedBgStation, isPublishedBgTimetableValid, serviceDateKey } from '../../src/data';
-import { InfoButton, InfoSheet, StationField, StatusBadge, type InfoRow } from '../../src/ui';
+import {
+  TIMETABLE_VERSION,
+  fmt,
+  getCurrentPublishedTimetableInfo,
+  getPublishedTimetableInfo,
+  isBgVozStation,
+  isCurrentTimetableStation,
+  isPublishedBgStation,
+  isPublishedBgTimetableValid,
+  serviceDateKey,
+  stationById,
+  stationName,
+} from '../../src/data';
+import { InfoButton, InfoSheet, OfflineBanner, StationField, StatusBadge, type InfoRow } from '../../src/ui';
 import { useQuery } from '@tanstack/react-query';
 import { hasServer, trainApi } from '../../src/api';
 import { useTranslation } from 'react-i18next';
 import { useTracked } from '../../src/store';
 import { applyLive } from '../../src/live';
+import { locateNearestStation } from '../../src/station-location';
 import { ScreenMotion } from '../../src/motion';
 import { routeColor, routeForTrip } from '../../src/routes';
 
@@ -19,8 +33,11 @@ export default function Schedule() {
   const st = useTracked((state) => state.schedule.stationId);
   const arrivals = useTracked((state) => state.schedule.arrivals);
   const setSchedule = useTracked((state) => state.setSchedule);
-  const { t } = useTranslation();
+  const recentStations = useTracked((state) => state.recentStations);
+  const addRecentStation = useTracked((state) => state.addRecentStation);
+  const { t, i18n } = useTranslation();
   const [infoOpen, setInfoOpen] = useState(false);
+  const [locating, setLocating] = useState(false);
   const colors = useColors();
   const largeText = useTracked((state) => state.settings.largeText);
   const feed = useTracked((state) => state.feed);
@@ -55,9 +72,30 @@ export default function Schedule() {
     ...(isPublishedBgStation(st) && timetableValid ? [{ text: t(timetableInfo.provisional ? 'publishedScheduleNote' : 'previousScheduleNote'), tone: 'warning' as const }] : []),
     { text: liveStatusText, tone: hasServer() && feed.available ? ('success' as const) : ('warning' as const) },
   ];
+  const locate = async (): Promise<void> => {
+    setLocating(true);
+    try {
+      const result = await locateNearestStation();
+      if (result.status === 'denied') {
+        Alert.alert(t('locationPermissionTitle'), t('locationPermissionBody'));
+        return;
+      }
+      if (result.status === 'error') {
+        Alert.alert(t('locationErrorTitle'), t('locationErrorBody'));
+        return;
+      }
+      addRecentStation(result.station.id);
+      setSchedule({ stationId: result.station.id });
+      if (!result.precise) Alert.alert(t('locationApproximateTitle'), t('locationApproximateBody'));
+    } finally {
+      setLocating(false);
+    }
+  };
+  const recentSuggestions = recentStations.filter((id) => id !== st && isCurrentTimetableStation(id)).slice(0, 4);
   return (
     <ScreenMotion>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
+        <OfflineBanner />
         <View style={s.head}>
           <Text style={[s.h1, { color: colors.ink }]}>{t('schedule')}</Text>
           <InfoButton onPress={() => setInfoOpen(true)} label={t('infoTitle')} />
@@ -66,6 +104,25 @@ export default function Schedule() {
         <View style={[s.pick, { backgroundColor: colors.surface }]}>
           <StationField label={t('station')} value={st} onChange={(stationId) => setSchedule({ stationId })} accent />
         </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chipsScroll} contentContainerStyle={s.chips}>
+          <Pressable accessibilityRole="button" disabled={locating} onPress={() => void locate()} style={[s.chip, { backgroundColor: colors.soft }]}>
+            <Feather name="crosshair" size={14} color={colors.ink} />
+            <Text style={[s.chipT, { color: colors.ink }]}>{locating ? t('findingLocation') : t('nearestStation')}</Text>
+          </Pressable>
+          {recentSuggestions.map((stationId) => (
+            <Pressable
+              key={stationId}
+              accessibilityRole="button"
+              onPress={() => {
+                addRecentStation(stationId);
+                setSchedule({ stationId });
+              }}
+              style={[s.chip, { backgroundColor: colors.soft }]}
+            >
+              <Text style={[s.chipT, { color: colors.ink }]}>{stationName(stationById(stationId), i18n.language)}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
         <View style={s.modes}>
           <Pressable
             accessibilityRole="button"
@@ -138,6 +195,10 @@ const s = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 24, paddingTop: 16 },
   h1: { fontSize: 32, fontWeight: '700', color: c.ink },
   pick: { marginHorizontal: 24, marginTop: 12, backgroundColor: c.surface, borderRadius: r.card, paddingHorizontal: 12 },
+  chipsScroll: { flexGrow: 0, marginTop: 10 },
+  chips: { paddingHorizontal: 24, gap: 8 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, borderRadius: r.pill, paddingHorizontal: 14 },
+  chipT: { fontSize: 13, fontWeight: '600' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: c.surface, borderRadius: 16, padding: 14, minHeight: 64 },
   time: { fontSize: 20, fontWeight: '700', color: c.ink, width: 72 },
   source: { fontSize: 9, lineHeight: 12 },

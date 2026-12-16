@@ -19,7 +19,7 @@ import {
   stationName,
   tripFromId,
 } from '../../src/data';
-import { InfoButton, InfoSheet, StatusBadge, type InfoRow } from '../../src/ui';
+import { InfoButton, InfoSheet, OfflineBanner, StatusBadge, type InfoRow } from '../../src/ui';
 import { useNow } from '../../src/useNow';
 import { useTracked } from '../../src/store';
 import { fetchServerReliability, hasServer, trainApi } from '../../src/api';
@@ -167,6 +167,7 @@ export default function TripDetail() {
   if (!currentTrip)
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
+        <OfflineBanner />
         <Text style={{ padding: 24, color: expiredScheduleTrip ? colors.warning : colors.ink }}>
           {expiredScheduleTrip ? t('publishedScheduleExpired', { from: selectedTimetableInfo.validFrom, to: selectedTimetableInfo.validTo }) : t('noTrainFound')}
         </Text>
@@ -269,6 +270,7 @@ export default function TripDetail() {
   return (
     <ScreenMotion>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
+        <OfflineBanner />
         <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: 40 }}>
           <View style={s.headRow}>
             <Pressable onPress={() => router.back()} accessibilityLabel={t('back')} style={s.back}>
@@ -418,6 +420,14 @@ export default function TripDetail() {
           <Pressable accessibilityRole="button" onPress={() => void reportDataError()} style={[s.calendarButton, { backgroundColor: colors.soft }]}>
             <Feather name="mail" size={18} color={colors.ink} />
             <Text style={[s.actionText, { color: colors.ink }]}>{t('dataError')}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => void Linking.openURL('https://www.srbijavoz.rs').catch(() => Alert.alert(t('news'), t('newsUnavailable')))}
+            style={[s.calendarButton, { backgroundColor: colors.soft }]}
+          >
+            <Feather name="external-link" size={18} color={colors.ink} />
+            <Text style={[s.actionText, { color: colors.ink }]}>{t('newsOpenOfficialSite')}</Text>
           </Pressable>
         </ScrollView>
       </SafeAreaView>

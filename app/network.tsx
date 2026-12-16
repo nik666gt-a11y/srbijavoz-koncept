@@ -24,7 +24,7 @@ import { BG_VOZ_ROUTE_LIST, routeColor, routeLabel } from '../src/routes';
 import { useColors, fontSize, r } from '../src/theme';
 import { useTracked } from '../src/store';
 import { ScreenMotion } from '../src/motion';
-import { InfoButton, InfoSheet, type InfoRow } from '../src/ui';
+import { InfoButton, InfoSheet, OfflineBanner, type InfoRow } from '../src/ui';
 
 const labelLines = (name: string): string[] => {
   if (name.length <= 16 || !name.includes(' ')) return [name];
@@ -90,6 +90,7 @@ export default function NetworkMap() {
   return (
     <ScreenMotion>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
+        <OfflineBanner />
         <ScrollView contentContainerStyle={s.container}>
           <View style={s.head}>
             <Pressable accessibilityRole="button" accessibilityLabel={t('back')} onPress={() => router.back()} style={[s.back, { backgroundColor: colors.surface }]}>

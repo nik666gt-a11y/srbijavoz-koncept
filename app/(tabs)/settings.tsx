@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { c, fontSize, useColors } from '../../src/theme';
 import { Language, useTracked } from '../../src/store';
@@ -8,7 +10,7 @@ import { ScreenMotion } from '../../src/motion';
 import { hasServer } from '../../src/api';
 import { ensureNotificationPermission } from '../../src/notify';
 import { stationById, stationName } from '../../src/data';
-import { InfoButton, InfoSheet, type InfoRow } from '../../src/ui';
+import { InfoButton, InfoSheet, OfflineBanner, type InfoRow } from '../../src/ui';
 import Constants from 'expo-constants';
 
 const languages: Array<{ id: Language; label: string }> = [
@@ -18,6 +20,7 @@ const languages: Array<{ id: Language; label: string }> = [
   { id: 'ru', label: 'Русский' },
 ];
 export default function SettingsScreen() {
+  const router = useRouter();
   const { t, i18n } = useTranslation();
   const settings = useTracked((s) => s.settings);
   const feed = useTracked((s) => s.feed);
@@ -37,6 +40,7 @@ export default function SettingsScreen() {
   return (
     <ScreenMotion>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
+        <OfflineBanner />
         <ScrollView contentContainerStyle={{ padding: 24, gap: 14 }}>
           <View style={s.head}>
             <Text style={[s.h1, { color: colors.ink, fontSize: fontSize(32, settings.largeText) }]}>{t('settings')}</Text>
@@ -156,6 +160,10 @@ export default function SettingsScreen() {
           </Pressable>
           <Text style={[s.label, { color: colors.muted }]}>{t('about')}</Text>
           <Text style={[s.text, { color: colors.ink }]}>SrbijaVoz koncept · {Constants.expoConfig?.version ?? ''}</Text>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/diagnostics')} style={[s.row, { backgroundColor: colors.surface }]}>
+            <Text style={[s.text, { color: colors.ink }]}>{t('diagnostics')}</Text>
+            <Feather name="chevron-right" size={20} color={colors.ink} />
+          </Pressable>
           <Pressable accessibilityRole="link" onPress={() => void Linking.openURL('https://www.srbijavoz.rs')}>
             <Text style={[s.link, { color: colors.ink }]}>{t('officialLink')}</Text>
           </Pressable>

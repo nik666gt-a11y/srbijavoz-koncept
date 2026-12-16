@@ -7,6 +7,7 @@ import { STATIONS, Trip, dur, fmt, norm, stationById, stationClosedNow, stationN
 import { useTracked } from './store';
 import { locateNearestStation } from './station-location';
 import { useTranslation } from 'react-i18next';
+import { useNetworkState } from 'expo-network';
 import { MotionPressable } from './motion';
 import type { EnrichedTrip } from './live';
 import { sourceMark } from './live';
@@ -14,6 +15,26 @@ import { routeColor, routeForTrip } from './routes';
 
 /** One service note rendered inside the compact (i) sheet. */
 export type InfoRow = { text: string; tone?: 'muted' | 'warning' | 'success' };
+
+/** True only when the OS explicitly reports no connection or no reachable internet. */
+export function useOffline(): boolean {
+  const network = useNetworkState();
+  return network.isConnected === false || network.isInternetReachable === false;
+}
+
+/** Compact banner shown at the top of a screen while the device is offline. */
+export function OfflineBanner() {
+  const offline = useOffline();
+  const colors = useColors();
+  const { t } = useTranslation();
+  if (!offline) return null;
+  return (
+    <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={[s.offlineBanner, { backgroundColor: colors.surface, borderBottomColor: colors.warning }]}>
+      <Feather name="wifi-off" size={14} color={colors.warning} />
+      <Text style={[s.offlineBannerText, { color: colors.warning }]}>{t('offlineBanner')}</Text>
+    </View>
+  );
+}
 
 export function InfoButton({ onPress, label }: { onPress: () => void; label: string }) {
   const colors = useColors();
@@ -290,4 +311,6 @@ const s = StyleSheet.create({
   infoBody: { paddingTop: 6 },
   infoRow: { paddingVertical: 10 },
   infoText: { fontSize: 13, lineHeight: 20 },
+  offlineBanner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 5, borderBottomWidth: 1 },
+  offlineBannerText: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
 });

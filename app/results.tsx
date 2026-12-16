@@ -6,6 +6,7 @@ import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { c, fontSize, useColors } from '../src/theme';
 import {
+  ACTIVE_BUNDLE_TRAIN_TYPES,
   TIMETABLE_VERSION,
   bgVozNetworkPath,
   dayInfo,
@@ -22,7 +23,7 @@ import {
   TrainType,
   Status,
 } from '../src/data';
-import { InfoButton, InfoSheet, TripCard, type InfoRow } from '../src/ui';
+import { InfoButton, InfoSheet, OfflineBanner, TripCard, type InfoRow } from '../src/ui';
 import { useQuery } from '@tanstack/react-query';
 import { hasServer, trainApi } from '../src/api';
 import { useTranslation } from 'react-i18next';
@@ -85,11 +86,12 @@ export default function Results() {
   const { data: loaded, isLoading, isError, refetch } = useQuery({ queryKey: ['search', p.from, p.to, selectedDate, TIMETABLE_VERSION], queryFn: () => trainApi.search(p.from, p.to, d) });
   const visibleLoaded = usesPublishedTimetable ? filterExpiredTimetableTrips(loaded ?? [], d, now) : (loaded ?? []);
   const enriched = useMemo(() => applyLive(visibleLoaded, feed.updates), [visibleLoaded, feed.updates]);
-  const trips = useMemo(() => filterTrips(enriched, { types, statuses, sort }), [enriched, sort, types, statuses]);
-  const availableTypes = useMemo(() => {
-    const present = [...new Set((loaded ?? []).map((trip) => trip.type))];
-    return present.length ? present : (['BG:VOZ'] as TrainType[]);
+  const availableTypes = useMemo<TrainType[]>(() => {
+    const present = new Set((loaded ?? []).map((trip) => trip.type));
+    return ACTIVE_BUNDLE_TRAIN_TYPES.filter((type) => present.size === 0 || present.has(type));
   }, [loaded]);
+  const effectiveTypes = useMemo(() => types.filter((type) => availableTypes.includes(type)), [types, availableTypes]);
+  const trips = useMemo(() => filterTrips(enriched, { types: effectiveTypes, statuses, sort }), [enriched, sort, effectiveTypes, statuses]);
   const cancelled = useMemo(() => trips.filter((trip) => trip.status === 'cancelled'), [trips]);
   const hasViableDirectTrip = enriched.some((trip) => trip.status !== 'cancelled');
   const transferOptions = useMemo(
@@ -113,6 +115,7 @@ export default function Results() {
   return (
     <ScreenMotion>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
+        <OfflineBanner />
         <View style={s.head}>
           <Pressable onPress={() => router.back()} accessibilityLabel={t('back')} style={s.back}>
             <Feather name="chevron-left" size={24} color={colors.ink} />
