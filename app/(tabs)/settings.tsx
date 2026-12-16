@@ -1,16 +1,17 @@
 import React, { useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { c, fontSize, useColors } from '../../src/theme';
-import { Language, useTracked } from '../../src/store';
+import { Language, useTracked, type SavedRoute } from '../../src/store';
 import { ScreenMotion } from '../../src/motion';
 import { hasServer } from '../../src/api';
 import { ensureNotificationPermission } from '../../src/notify';
 import { stationById, stationName } from '../../src/data';
-import { InfoButton, InfoSheet, OfflineBanner, type InfoRow } from '../../src/ui';
+import { isValidRouteTime, sanitizeSavedRoute, savedRouteLabel } from '../../src/saved-routes';
+import { InfoButton, InfoSheet, OfflineBanner, StationField, type InfoRow } from '../../src/ui';
 import Constants from 'expo-constants';
 
 const languages: Array<{ id: Language; label: string }> = [
@@ -19,6 +20,27 @@ const languages: Array<{ id: Language; label: string }> = [
   { id: 'en', label: 'English' },
   { id: 'ru', label: 'Русский' },
 ];
+
+type RouteDraft = {
+  name: string;
+  from: string;
+  to: string;
+  departureTime: string;
+  warnMinutes: number;
+  walkMinutes: number;
+  enabled: boolean;
+};
+
+const FALLBACK_DRAFT: RouteDraft = {
+  name: '',
+  from: 'knezevac',
+  to: 'vukovspomenik',
+  departureTime: '08:00',
+  warnMinutes: 10,
+  walkMinutes: 5,
+  enabled: true,
+};
+
 export default function SettingsScreen() {
   const router = useRouter();
   const { t, i18n } = useTranslation();
@@ -28,15 +50,101 @@ export default function SettingsScreen() {
   const clearRecent = useTracked((s) => s.clearRecent);
   const clearData = useTracked((s) => s.clearData);
   const colors = useColors();
-  const myRoute = useTracked((s) => s.myRoute) ?? { from: 'knezevac', to: 'vukovspomenik', departureTime: '08:00', warnMinutes: 10, walkMinutes: 5, enabled: false };
-  const setMyRoute = useTracked((s) => s.setMyRoute);
+  const savedRoutes = useTracked((s) => s.savedRoutes);
+  const activeSavedRouteId = useTracked((s) => s.activeSavedRouteId);
+  const addSavedRoute = useTracked((s) => s.addSavedRoute);
+  const updateSavedRoute = useTracked((s) => s.updateSavedRoute);
+  const removeSavedRoute = useTracked((s) => s.removeSavedRoute);
+  const setActiveSavedRoute = useTracked((s) => s.setActiveSavedRoute);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<RouteDraft>(FALLBACK_DRAFT);
+  const [editorError, setEditorError] = useState<string | null>(null);
   const infoRows: InfoRow[] = [
     { text: !hasServer() ? t('serverUnavailable') : feed.available ? t('liveConfigured') : t('liveFeedUnavailable'), tone: hasServer() && feed.available ? 'success' : 'warning' },
     { text: t('devBuildNote'), tone: 'muted' },
     { text: t('disclaimer'), tone: 'muted' },
     { text: t('illustrative'), tone: 'muted' },
   ];
+
+  const closeEditor = (): void => {
+    setEditorOpen(false);
+    setEditingId(null);
+    setEditorError(null);
+  };
+
+  const openCreate = (): void => {
+    const search = useTracked.getState().search;
+    const base: RouteDraft = { ...FALLBACK_DRAFT, from: search.from, to: search.to, walkMinutes: settings.walkMin };
+    const usable = sanitizeSavedRoute({ ...base, id: 'draft' }, 'draft') !== null;
+    setDraft(usable ? base : FALLBACK_DRAFT);
+    setEditingId(null);
+    setEditorError(null);
+    setEditorOpen(true);
+  };
+
+  const openEdit = (route: SavedRoute): void => {
+    setDraft({
+      name: route.name,
+      from: route.from,
+      to: route.to,
+      departureTime: route.departureTime,
+      warnMinutes: route.warnMinutes,
+      walkMinutes: route.walkMinutes,
+      enabled: route.enabled,
+    });
+    setEditingId(route.id);
+    setEditorError(null);
+    setEditorOpen(true);
+  };
+
+  const saveDraft = (): void => {
+    if (draft.from === draft.to) {
+      setEditorError(t('sameStations'));
+      return;
+    }
+    if (!isValidRouteTime(draft.departureTime)) {
+      setEditorError(t('routeInvalid'));
+      return;
+    }
+    const sanitized = sanitizeSavedRoute({ ...draft, id: editingId ?? 'draft' }, editingId ?? 'draft');
+    if (!sanitized) {
+      setEditorError(t('routeInvalid'));
+      return;
+    }
+    const fields = {
+      name: sanitized.name,
+      from: sanitized.from,
+      to: sanitized.to,
+      departureTime: sanitized.departureTime,
+      warnMinutes: sanitized.warnMinutes,
+      walkMinutes: sanitized.walkMinutes,
+      enabled: sanitized.enabled,
+    };
+    if (editingId) {
+      updateSavedRoute(editingId, fields);
+    } else {
+      const id = addSavedRoute(fields);
+      if (id && !activeSavedRouteId) setActiveSavedRoute(id);
+    }
+    closeEditor();
+  };
+
+  const confirmDelete = (route: SavedRoute): void => {
+    Alert.alert(t('deleteRoute'), savedRouteLabel(route, i18n.language), [
+      { text: t('cancelAction'), style: 'cancel' },
+      {
+        text: t('deleteRoute'),
+        style: 'destructive',
+        onPress: () => {
+          removeSavedRoute(route.id);
+          if (editingId === route.id) closeEditor();
+        },
+      },
+    ]);
+  };
+
   return (
     <ScreenMotion>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
@@ -95,63 +203,143 @@ export default function SettingsScreen() {
             <Text style={[s.text, { color: colors.ink }]}>{t('notifications')}</Text>
             <Text style={[s.text, { color: colors.ink }]}>{settings.notifications ? '✓' : '○'}</Text>
           </Pressable>
-          <Text style={[s.label, { color: colors.muted }]}>{t('myRoute')}</Text>
-          <View style={[s.routePanel, { backgroundColor: colors.surface }]}>
-            <Text style={[s.routeTitle, { color: colors.ink }]}>
-              {stationName(stationById(myRoute.from), i18n.language)} → {stationName(stationById(myRoute.to), i18n.language)}
-            </Text>
-            <Text style={[s.small, { color: colors.muted }]}>{t('myRouteHelp')}</Text>
-            <View style={s.timeRow}>
-              <Text style={[s.small, { color: colors.ink }]}>{t('departureTime')}</Text>
+
+          <Text style={[s.label, { color: colors.muted }]}>{t('savedRoutes')}</Text>
+          <Text style={[s.small, { color: colors.muted }]}>{t('savedRoutesHelp')}</Text>
+          {savedRoutes.map((route) => {
+            const active = route.id === activeSavedRouteId;
+            const label = savedRouteLabel(route, i18n.language);
+            return (
+              <View key={route.id} style={[s.routePanel, { backgroundColor: colors.surface, borderColor: active ? colors.accent : colors.surface, borderWidth: active ? 1 : 0 }]}>
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: active }}
+                  accessibilityLabel={`${t('activeRoute')}: ${label}`}
+                  onPress={() => setActiveSavedRoute(route.id)}
+                  style={s.routeHead}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={[s.routeTitle, { color: colors.ink, fontSize: fontSize(17, settings.largeText) }]}>{label}</Text>
+                    <Text style={[s.small, { color: colors.muted }]}>
+                      {stationName(stationById(route.from), i18n.language)} → {stationName(stationById(route.to), i18n.language)} · {route.departureTime}
+                    </Text>
+                  </View>
+                  <Text style={[s.small, { color: active ? colors.accent : colors.muted, fontWeight: '700' }]}>{active ? t('activeRoute') : '○'}</Text>
+                </Pressable>
+                <View style={s.routeActions}>
+                  <Pressable
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: route.enabled }}
+                    accessibilityLabel={`${t('routeEnabled')}: ${label}`}
+                    onPress={() => updateSavedRoute(route.id, { enabled: !route.enabled })}
+                    style={[s.routeAction, { backgroundColor: colors.soft }]}
+                  >
+                    <Feather name={route.enabled ? 'bell' : 'bell-off'} size={15} color={colors.ink} accessibilityHidden />
+                    <Text style={[s.small, { color: colors.ink, fontWeight: '600' }]}>
+                      {t('notifications')} {route.enabled ? '✓' : '○'}
+                    </Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`${t('editRoute')}: ${label}`} onPress={() => openEdit(route)} style={[s.routeAction, { backgroundColor: colors.soft }]}>
+                    <Feather name="edit-2" size={15} color={colors.ink} accessibilityHidden />
+                    <Text style={[s.small, { color: colors.ink, fontWeight: '600' }]}>{t('editRoute')}</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${t('deleteRoute')}: ${label}`}
+                    onPress={() => confirmDelete(route)}
+                    style={[s.routeAction, { backgroundColor: colors.soft }]}
+                  >
+                    <Feather name="trash-2" size={15} color={colors.ink} accessibilityHidden />
+                    <Text style={[s.small, { color: colors.ink, fontWeight: '600' }]}>{t('deleteRoute')}</Text>
+                  </Pressable>
+                </View>
+              </View>
+            );
+          })}
+          {editorOpen ? (
+            <View style={[s.routePanel, { backgroundColor: colors.surface }]}>
+              <Text style={[s.routeTitle, { color: colors.ink }]}>{editingId ? t('editRoute') : t('addRoute')}</Text>
               <TextInput
-                accessibilityLabel={t('departureTime')}
-                keyboardType="numbers-and-punctuation"
-                value={myRoute.departureTime}
-                onChangeText={(departureTime) => setMyRoute({ ...myRoute, departureTime: departureTime.slice(0, 5) })}
-                placeholder="08:00"
+                accessibilityLabel={t('routeName')}
+                placeholder={t('routeNamePlaceholder')}
                 placeholderTextColor={colors.muted}
-                style={[s.timeInput, { color: colors.ink, backgroundColor: colors.bg }]}
+                value={draft.name}
+                onChangeText={(name) => setDraft((current) => ({ ...current, name: name.slice(0, 60) }))}
+                style={[s.nameInput, { color: colors.ink, backgroundColor: colors.bg }]}
               />
-            </View>
-            <Text style={[s.small, { color: colors.muted }]}>{t('warnMinutes')}</Text>
-            <View style={s.choices}>
-              {[5, 10, 15, 20].map((minutes) => (
-                <Pressable
-                  key={minutes}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: myRoute.warnMinutes === minutes }}
-                  onPress={() => setMyRoute({ ...myRoute, warnMinutes: minutes })}
-                  style={[s.miniChip, { backgroundColor: myRoute.warnMinutes === minutes ? colors.ink : colors.bg }]}
-                >
-                  <Text style={{ color: myRoute.warnMinutes === minutes ? colors.bg : colors.ink, fontWeight: '600' }}>{minutes}</Text>
+              <StationField label={t('from')} value={draft.from} onChange={(from) => setDraft((current) => ({ ...current, from }))} />
+              <StationField label={t('to')} value={draft.to} onChange={(to) => setDraft((current) => ({ ...current, to }))} accent />
+              <View style={s.timeRow}>
+                <Text style={[s.small, { color: colors.ink }]}>{t('departureTime')}</Text>
+                <TextInput
+                  accessibilityLabel={t('departureTime')}
+                  keyboardType="numbers-and-punctuation"
+                  value={draft.departureTime}
+                  onChangeText={(departureTime) => setDraft((current) => ({ ...current, departureTime: departureTime.slice(0, 5) }))}
+                  placeholder="08:00"
+                  placeholderTextColor={colors.muted}
+                  style={[s.timeInput, { color: colors.ink, backgroundColor: colors.bg }]}
+                />
+              </View>
+              <Text style={[s.small, { color: colors.muted }]}>{t('warnMinutes')}</Text>
+              <View style={s.choices}>
+                {[5, 10, 15, 20].map((minutes) => (
+                  <Pressable
+                    key={minutes}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: draft.warnMinutes === minutes }}
+                    onPress={() => setDraft((current) => ({ ...current, warnMinutes: minutes }))}
+                    style={[s.miniChip, { backgroundColor: draft.warnMinutes === minutes ? colors.ink : colors.bg }]}
+                  >
+                    <Text style={{ color: draft.warnMinutes === minutes ? colors.bg : colors.ink, fontWeight: '600' }}>{minutes}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={[s.small, { color: colors.muted }]}>{t('walkMinutes')}</Text>
+              <View style={s.choices}>
+                {[5, 10, 15].map((minutes) => (
+                  <Pressable
+                    key={minutes}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: draft.walkMinutes === minutes }}
+                    onPress={() => setDraft((current) => ({ ...current, walkMinutes: minutes }))}
+                    style={[s.miniChip, { backgroundColor: draft.walkMinutes === minutes ? colors.ink : colors.bg }]}
+                  >
+                    <Text style={{ color: draft.walkMinutes === minutes ? colors.bg : colors.ink, fontWeight: '600' }}>{minutes}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityState={{ checked: draft.enabled }}
+                onPress={() => setDraft((current) => ({ ...current, enabled: !current.enabled }))}
+                style={[s.row, { backgroundColor: colors.soft }]}
+              >
+                <Text style={[s.text, { color: colors.ink, flex: 1 }]}>{t('routeEnabled')}</Text>
+                <Text style={[s.text, { color: colors.ink }]}>{draft.enabled ? '✓' : '○'}</Text>
+              </Pressable>
+              {editorError ? (
+                <Text accessibilityLiveRegion="polite" style={[s.small, { color: colors.accent, fontWeight: '600' }]}>
+                  {editorError}
+                </Text>
+              ) : null}
+              <View style={s.editorActions}>
+                <Pressable accessibilityRole="button" onPress={closeEditor} style={[s.editorButton, { backgroundColor: colors.soft }]}>
+                  <Text style={[s.actionText, { color: colors.ink }]}>{t('cancelAction')}</Text>
                 </Pressable>
-              ))}
-            </View>
-            <Text style={[s.small, { color: colors.muted }]}>{t('walkMinutes')}</Text>
-            <View style={s.choices}>
-              {[5, 10, 15].map((minutes) => (
-                <Pressable
-                  key={minutes}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: myRoute.walkMinutes === minutes }}
-                  onPress={() => setMyRoute({ ...myRoute, walkMinutes: minutes })}
-                  style={[s.miniChip, { backgroundColor: myRoute.walkMinutes === minutes ? colors.ink : colors.bg }]}
-                >
-                  <Text style={{ color: myRoute.walkMinutes === minutes ? colors.bg : colors.ink, fontWeight: '600' }}>{minutes}</Text>
+                <Pressable accessibilityRole="button" onPress={saveDraft} style={[s.editorButton, { backgroundColor: colors.ink, borderColor: colors.ink, borderWidth: 1, flex: 1.4 }]}>
+                  <Text style={[s.actionText, { color: colors.bg }]}>{t('saveRoute')}</Text>
                 </Pressable>
-              ))}
+              </View>
             </View>
-            <Pressable
-              accessibilityRole="switch"
-              accessibilityState={{ checked: myRoute.enabled }}
-              onPress={() => setMyRoute({ ...myRoute, enabled: !myRoute.enabled })}
-              style={[s.row, { backgroundColor: colors.soft, marginTop: 4 }]}
-            >
-              <Text style={[s.text, { color: colors.ink }]}>{t('enableMyRoute')}</Text>
-              <Text style={[s.text, { color: colors.ink }]}>{myRoute.enabled ? '✓' : '○'}</Text>
+          ) : (
+            <Pressable accessibilityRole="button" onPress={openCreate} style={[s.row, { backgroundColor: colors.soft }]}>
+              <Text style={[s.text, { color: colors.ink }]}>{t('addRoute')}</Text>
+              <Feather name="plus" size={18} color={colors.ink} accessibilityHidden />
             </Pressable>
-            <Text style={[s.small, { color: colors.muted }]}>{t('quietHoursHelp')}</Text>
-          </View>
+          )}
+          <Text style={[s.small, { color: colors.muted }]}>{t('quietHoursHelp')}</Text>
+
           <Text style={[s.label, { color: colors.muted }]}>{t('quietHours')}</Text>
           <Pressable
             accessibilityRole="switch"
@@ -172,7 +360,7 @@ export default function SettingsScreen() {
           <Text style={[s.text, { color: colors.ink }]}>SrbijaVoz koncept · {Constants.expoConfig?.version ?? ''}</Text>
           <Pressable accessibilityRole="button" onPress={() => router.push('/diagnostics')} style={[s.row, { backgroundColor: colors.surface }]}>
             <Text style={[s.text, { color: colors.ink }]}>{t('diagnostics')}</Text>
-            <Feather name="chevron-right" size={20} color={colors.ink} />
+            <Feather name="chevron-right" size={20} color={colors.ink} accessibilityHidden />
           </Pressable>
           <Pressable accessibilityRole="link" onPress={() => void Linking.openURL('https://www.srbijavoz.rs')}>
             <Text style={[s.link, { color: colors.ink }]}>{t('officialLink')}</Text>
@@ -192,10 +380,17 @@ const s = StyleSheet.create({
   chip: { backgroundColor: c.surface, borderRadius: 16, padding: 12, flex: 1, alignItems: 'center' },
   miniChip: { minWidth: 48, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   routePanel: { borderRadius: 18, padding: 16, gap: 9 },
+  routeHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   routeTitle: { fontSize: 18, fontWeight: '700' },
   small: { fontSize: 12, lineHeight: 17 },
+  routeActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  routeAction: { minHeight: 38, borderRadius: 12, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
   timeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   timeInput: { width: 92, height: 42, borderRadius: 12, paddingHorizontal: 12, textAlign: 'center', fontWeight: '700' },
+  nameInput: { height: 46, borderRadius: 12, paddingHorizontal: 12, fontSize: 15 },
+  editorActions: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  editorButton: { flex: 1, minHeight: 44, borderRadius: 13, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  actionText: { fontSize: 14, fontWeight: '700' },
   selected: { backgroundColor: c.soft },
   link: { color: c.ink, textDecorationLine: 'underline', paddingVertical: 8 },
 });

@@ -12,14 +12,16 @@ import {
   isBgVozStation,
   isPublishedBgStation,
   isPublishedBgTimetableValid,
+  fmt,
   serviceDateKey,
   stationById,
   stationName,
   type Trip,
 } from '../../src/data';
 import { hasServer, trainApi } from '../../src/api';
-import { applyLive, countdownMin, type LiveUpdate } from '../../src/live';
-import { InfoButton, InfoSheet, OfflineBanner, StationPickerModal, TripCard, type InfoRow } from '../../src/ui';
+import { applyLive, computeLeaveNow, countdownMin, type LiveUpdate } from '../../src/live';
+import { InfoButton, InfoSheet, OfflineBanner, OfflineDataCard, StationPickerModal, StatusBadge, TripCard, type InfoRow } from '../../src/ui';
+import { savedRouteLabel, upcomingRouteTrips } from '../../src/saved-routes';
 import { locateNearestStation } from '../../src/station-location';
 import { useTracked } from '../../src/store';
 import { useQuery } from '@tanstack/react-query';
@@ -40,6 +42,9 @@ export default function NowDepartures() {
   const addRecentStation = useTracked((s) => s.addRecentStation);
   const settings = useTracked((s) => s.settings);
   const setSettings = useTracked((s) => s.setSettings);
+  const savedRoutes = useTracked((s) => s.savedRoutes);
+  const activeSavedRouteId = useTracked((s) => s.activeSavedRouteId);
+  const setActiveSavedRoute = useTracked((s) => s.setActiveSavedRoute);
   const feed = useTracked((s) => s.feed);
   const updates = feed.updates;
   const [stationId, setStationId] = useState(initialStation);
@@ -59,6 +64,15 @@ export default function NowDepartures() {
     [data, updates, nowMin, timetableValid],
   );
   const nextTrips = departures.slice(0, 8);
+  const activeRoute = useMemo(() => savedRoutes.find((route) => route.id === activeSavedRouteId) ?? savedRoutes[0], [savedRoutes, activeSavedRouteId]);
+  const routeDepartures = useMemo(() => (activeRoute ? upcomingRouteTrips(activeRoute, updates, now) : []), [activeRoute, updates, now]);
+  const heroTrip = activeRoute ? routeDepartures[0] : nextTrips[0];
+  const heroLeave = heroTrip ? computeLeaveNow(heroTrip.depart, heroTrip.delay ?? 0, activeRoute?.walkMinutes ?? settings.walkMin, settings.bufferMin, nowMin) : null;
+  const heroMins = heroTrip ? countdownMin(heroTrip.depart + (heroTrip.delay ?? 0), nowMin) : 0;
+  const heroFrom = heroTrip ? stationName(heroTrip.from, i18n.language) : '';
+  const heroTo = heroTrip ? stationName(heroTrip.to, i18n.language) : '';
+  const heroTitle = activeRoute ? savedRouteLabel(activeRoute, i18n.language) : `${heroFrom} → ${heroTo}`;
+  const heroSubtitle = activeRoute && heroTrip ? `${heroFrom} → ${heroTo}` : '';
   const timetableInfo = isPublishedBgStation(stationId)
     ? timetableValid
       ? t('timetableValidity', { version: currentTimetableInfo.version, from: currentTimetableInfo.validFrom, to: currentTimetableInfo.validTo })
@@ -88,19 +102,19 @@ export default function NowDepartures() {
   };
 
   const widgetMinute = Math.floor(clock / 60_000);
+  const widgetTrip = heroTrip ?? (activeRoute ? nextTrips[0] : undefined);
   useEffect(() => {
-    const next = nextTrips[0];
     let widgetState: CountdownWidgetState | null = null;
-    if (next) {
+    if (widgetTrip) {
       const departure = new Date();
-      departure.setDate(departure.getDate() + next.dayOffset);
-      departure.setHours(0, next.depart, 0, 0);
+      departure.setDate(departure.getDate() + widgetTrip.dayOffset);
+      departure.setHours(0, widgetTrip.depart, 0, 0);
       widgetState = {
-        trainNumber: next.number,
-        route: `${stationName(next.from, i18n.language)} → ${stationName(next.to, i18n.language)}`,
+        trainNumber: widgetTrip.number,
+        route: `${stationName(widgetTrip.from, i18n.language)} → ${stationName(widgetTrip.to, i18n.language)}`,
         departureAt: departure.getTime(),
-        delayMin: next.delay,
-        ...(next.platform ? { platform: next.platform } : {}),
+        delayMin: widgetTrip.delay,
+        ...(widgetTrip.platform ? { platform: widgetTrip.platform } : {}),
       };
     }
     const stateToSave = widgetState;
@@ -108,23 +122,35 @@ export default function NowDepartures() {
     if (Platform.OS === 'android') {
       void requestWidgetUpdate({ widgetName: 'NextTrain', renderWidget: () => <NextTrainWidget state={stateToSave} /> }).catch(() => undefined);
     }
-  }, [nextTrips[0]?.id, nextTrips[0]?.delay, nextTrips[0]?.platform, stationId, i18n.language, widgetMinute]);
+  }, [widgetTrip?.id, widgetTrip?.delay, widgetTrip?.platform, stationId, i18n.language, widgetMinute]);
 
   // If a feed delay changes while the user is waiting, replace the local leave-now alert.
   useEffect(() => {
     if (!selectedTripId || !settings.notifications) return;
-    const trip = nextTrips.find((item) => item.id === selectedTripId);
+    const trip = [...routeDepartures, ...nextTrips].find((item) => item.id === selectedTripId);
     if (!trip) return;
+    const walkMin = activeRoute && routeDepartures.some((item) => item.id === selectedTripId) ? activeRoute.walkMinutes : settings.walkMin;
     let disposed = false;
     void (async () => {
       if (leaveNotification) await Notifications.cancelScheduledNotificationAsync(leaveNotification).catch(() => undefined);
-      const id = await scheduleLeaveNow({ trip, nowMin, walkMin: settings.walkMin, bufferMin: settings.bufferMin, quiet: settings.quietHours });
+      const id = await scheduleLeaveNow({ trip, nowMin, walkMin, bufferMin: settings.bufferMin, quiet: settings.quietHours });
       if (!disposed) setLeaveNotification(id);
     })();
     return () => {
       disposed = true;
     };
-  }, [selectedTripId, nextTrips.map((trip) => `${trip.id}:${trip.delay}:${trip.platform}`).join('|'), settings.notifications, settings.walkMin, settings.bufferMin, settings.quietHours, nowMin]);
+  }, [
+    selectedTripId,
+    nextTrips.map((trip) => `${trip.id}:${trip.delay}:${trip.platform}`).join('|'),
+    routeDepartures.map((trip) => `${trip.id}:${trip.delay}:${trip.platform}`).join('|'),
+    activeRoute?.id,
+    activeRoute?.walkMinutes,
+    settings.notifications,
+    settings.walkMin,
+    settings.bufferMin,
+    settings.quietHours,
+    nowMin,
+  ]);
 
   const locate = async (): Promise<void> => {
     setLocating(true);
@@ -166,6 +192,84 @@ export default function NowDepartures() {
             <InfoButton onPress={() => setInfoOpen(true)} label={t('infoTitle')} />
           </View>
           <Text style={[s.intro, { color: colors.muted }]}>{t('nearestDepartures')}</Text>
+          <View style={[s.hero, { backgroundColor: colors.ink }]}>
+            <View style={s.heroHead}>
+              <Text style={[s.heroKicker, { color: colors.bg }]}>{t('myTripTitle')}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={t('manageRoutes')} onPress={() => router.push('/(tabs)/settings')} style={[s.heroManage, { borderColor: colors.bg }]}>
+                <Feather name="sliders" size={14} color={colors.bg} accessibilityHidden />
+                <Text style={[s.heroManageT, { color: colors.bg }]}>{t('manageRoutes')}</Text>
+              </Pressable>
+            </View>
+            {savedRoutes.length > 0 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.routeChips}>
+                {savedRoutes.map((route) => {
+                  const selected = activeRoute?.id === route.id;
+                  const label = savedRouteLabel(route, i18n.language);
+                  return (
+                    <Pressable
+                      key={route.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={`${t('activeRoute')}: ${label}`}
+                      onPress={() => setActiveSavedRoute(route.id)}
+                      style={[s.routeChip, { backgroundColor: selected ? colors.bg : 'transparent', borderColor: colors.bg }]}
+                    >
+                      <Text style={[s.routeChipT, { color: selected ? colors.ink : colors.bg }]}>{label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+            {heroTrip && heroLeave ? (
+              <>
+                <Text style={[s.heroRoute, { color: colors.bg, fontSize: fontSize(18, settings.largeText) }]}>{heroTitle}</Text>
+                {heroSubtitle ? <Text style={[s.heroSub, { color: colors.bg }]}>{heroSubtitle}</Text> : null}
+                <View style={s.heroBody}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[s.heroLabel, { color: colors.bg }]}>{t('departuresIn')}</Text>
+                    <View style={s.heroCountRow}>
+                      <Text
+                        accessibilityLabel={`${t('departuresIn')} ${heroMins} min`}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        style={[s.heroCount, { color: colors.bg, fontSize: fontSize(56, settings.largeText), lineHeight: fontSize(62, settings.largeText) }]}
+                      >
+                        {heroMins}
+                      </Text>
+                      <Text style={[s.heroUnit, { color: colors.bg }]}>min</Text>
+                    </View>
+                    <Text style={[s.heroLeave, { color: colors.bg, fontSize: fontSize(15, settings.largeText) }]}>
+                      {heroLeave.leaveInMin <= 0 ? t('leaveNow') : t('leaveInMinutes', { minutes: heroLeave.leaveInMin })}
+                    </Text>
+                  </View>
+                  <View style={s.heroSide}>
+                    <View style={[s.heroBadge, { backgroundColor: colors.surface }]}>
+                      <StatusBadge trip={heroTrip} />
+                    </View>
+                    <Text style={[s.heroMeta, { color: colors.bg }]}>{fmt(heroLeave.effectiveDepart)}</Text>
+                    <Text style={[s.heroMeta, { color: colors.bg }]}>{heroTrip.platform ? t('platform', { number: heroTrip.platform }) : '—'}</Text>
+                    <Text style={[s.heroMeta, { color: colors.bg }]}>
+                      {heroTrip.type} {heroTrip.number}
+                    </Text>
+                  </View>
+                </View>
+                {heroTrip.live?.reason ? <Text style={[s.heroReason, { color: colors.bg }]}>{heroTrip.live.reason}</Text> : null}
+                <View style={s.heroActions}>
+                  <Pressable accessibilityRole="button" onPress={() => void startLeaveReminder(heroTrip.id)} style={[s.heroPrimary, { backgroundColor: colors.bg }]}>
+                    <Feather name="bell" size={16} color={colors.ink} accessibilityHidden />
+                    <Text style={[s.heroPrimaryT, { color: colors.ink }]}>{t('leaveNow')}</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" onPress={() => openTrip(heroTrip)} style={[s.heroSecondary, { borderColor: colors.bg }]}>
+                    <Text style={[s.heroSecondaryT, { color: colors.bg }]}>{t('tripDetails')}</Text>
+                    <Feather name="chevron-right" size={16} color={colors.bg} accessibilityHidden />
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <Text style={[s.heroEmpty, { color: colors.bg }]}>{activeRoute ? `${savedRouteLabel(activeRoute, i18n.language)} · ${t('noUpcomingForRoute')}` : t('noDepartures')}</Text>
+            )}
+          </View>
+          <OfflineDataCard />
           <View style={[s.station, { backgroundColor: colors.surface }]}>
             <Pressable
               accessibilityRole="button"
@@ -260,6 +364,32 @@ const s = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   h1: { flex: 1, fontSize: 32, fontWeight: '700', fontFamily: 'SpaceGrotesk_700Bold' },
   intro: { fontSize: 14, marginTop: -8 },
+  hero: { borderRadius: r.card, padding: 18, gap: 10 },
+  heroHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  heroKicker: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6, opacity: 0.85 },
+  heroManage: { minHeight: 34, borderRadius: 12, borderWidth: 1, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  heroManageT: { fontSize: 12, fontWeight: '600' },
+  routeChips: { gap: 8, paddingVertical: 2, paddingRight: 4 },
+  routeChip: { minHeight: 34, borderRadius: 17, borderWidth: 1, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  routeChipT: { fontSize: 13, fontWeight: '600' },
+  heroRoute: { fontWeight: '700', fontFamily: 'SpaceGrotesk_700Bold' },
+  heroSub: { fontSize: 12, opacity: 0.85, marginTop: -4 },
+  heroBody: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  heroLabel: { fontSize: 13, opacity: 0.85 },
+  heroCountRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
+  heroCount: { fontWeight: '700', fontFamily: 'SpaceGrotesk_700Bold' },
+  heroUnit: { fontSize: 16, fontWeight: '600', paddingBottom: 10 },
+  heroLeave: { fontWeight: '700', marginTop: -2 },
+  heroSide: { alignItems: 'flex-end', gap: 4, paddingTop: 16 },
+  heroBadge: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 2 },
+  heroMeta: { fontSize: 13, fontWeight: '600' },
+  heroReason: { fontSize: 12, lineHeight: 17, opacity: 0.9 },
+  heroActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
+  heroPrimary: { minHeight: 44, borderRadius: 13, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  heroPrimaryT: { fontSize: 14, fontWeight: '700' },
+  heroSecondary: { minHeight: 44, borderRadius: 13, borderWidth: 1, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  heroSecondaryT: { fontSize: 14, fontWeight: '600' },
+  heroEmpty: { fontSize: 15, fontWeight: '600', paddingVertical: 12 },
   station: { minHeight: 86, borderRadius: r.card, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 8 },
   stationMain: { flex: 1, minHeight: 46, justifyContent: 'center' },
   mapButton: { minHeight: 64, borderRadius: r.card, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },

@@ -3,12 +3,16 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { getServerUrl } from './api';
 import type { QuietHours } from './live';
-import type { MyRoute } from './store';
+import type { SavedRoute } from './saved-routes';
 
 const PUSH_TOKEN_KEY = 'srbijavoz-push-token';
 
+export type PushRouteSubscription = SavedRoute & { numbers: number[] };
+
 export type PushRegistration = {
-  myRoute: MyRoute | null;
+  /** First enabled route, kept for older servers that only understand one route. */
+  myRoute: SavedRoute | null;
+  routes: PushRouteSubscription[];
   trackedNumbers: number[];
   watchedNumbers: number[];
   watchedTrips: Array<{ number: number; arriveMin: number; stationName: string }>;

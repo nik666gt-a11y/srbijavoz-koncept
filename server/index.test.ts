@@ -1,6 +1,6 @@
 import { handleRequest, isCriticalServiceNotice, officialSrbijaVozUrl, type Env } from './index';
 
-function memoryEnv(): Env {
+function memoryEnv(): Env & { values: Map<string, string> } {
   const values = new Map<string, string>();
   return {
     SRBIJAVOZ_KV: {
@@ -13,6 +13,7 @@ function memoryEnv(): Env {
         values.set(key, value);
       },
     },
+    values,
   };
 }
 
@@ -218,6 +219,10 @@ describe('Cloudflare Worker API and official live status', () => {
       watchedNumbers: [],
       watchedTrips: [],
       myRouteNumbers: [],
+      routes: [
+        { id: 'work', name: 'Posao', from: 'beograd', to: 'batajnica', departureTime: '07:45', warnMinutes: 10, walkMinutes: 5, enabled: true, numbers: [7100, 7100, -4] },
+        { id: 'broken', from: 'beograd', to: 'beograd', departureTime: '08:00', numbers: [9999] },
+      ],
       quietHours: { enabled: false, startHour: 22, endHour: 7 },
     };
     const registered = await handleRequest(
@@ -230,6 +235,11 @@ describe('Cloudflare Worker API and official live status', () => {
     );
     expect(registered.status).toBe(200);
     expect(await registered.json()).toEqual({ ok: true });
+    const stored = JSON.parse(env.values.get('state:push-subscriptions') ?? '[]') as Array<{ routes: Array<{ id: string; numbers: number[] }>; myRouteNumbers: number[] }>;
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.routes).toHaveLength(1);
+    expect(stored[0]?.routes[0]).toMatchObject({ id: 'work', numbers: [7100] });
+    expect(stored[0]?.myRouteNumbers).toEqual([7100]);
 
     const gated = await handleRequest(
       new Request('https://worker.test/push-subscriptions', {

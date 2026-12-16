@@ -43,5 +43,47 @@ describe('store persisted-state merge', () => {
     const merged = mergePersistedState(undefined, currentState());
     expect(merged.schedule).toEqual(currentState().schedule);
     expect(merged.settings).toEqual(currentState().settings);
+    expect(merged.savedRoutes).toEqual([]);
+    expect(merged.activeSavedRouteId).toBeNull();
+    expect(merged.lastSyncedAt).toBeNull();
+  });
+
+  it('migrates the legacy single myRoute into the first named saved route', () => {
+    const merged = mergePersistedState(
+      {
+        myRoute: { from: 'knezevac', to: 'vukovspomenik', departureTime: '08:00', warnMinutes: 10, walkMinutes: 5, enabled: true },
+      },
+      currentState(),
+    );
+    expect(merged.savedRoutes).toHaveLength(1);
+    expect(merged.savedRoutes[0]).toMatchObject({ id: 'legacy-route', name: '', from: 'knezevac', to: 'vukovspomenik', departureTime: '08:00', enabled: true });
+    expect(merged.activeSavedRouteId).toBe('legacy-route');
+  });
+
+  it('keeps valid saved routes, drops invalid ones and validates the active route id', () => {
+    const merged = mergePersistedState(
+      {
+        savedRoutes: [
+          { id: 'home', name: 'Dom', from: 'batajnica', to: 'ovca', departureTime: '07:30', warnMinutes: 10, walkMinutes: 5, enabled: true },
+          { id: 'broken', name: 'Broken', from: 'batajnica', to: 'batajnica', departureTime: '07:30', warnMinutes: 10, walkMinutes: 5, enabled: true },
+          { id: 'work', name: 'Posao', from: 'beograd', to: 'batajnica', departureTime: '08:00', warnMinutes: 5, walkMinutes: 10, enabled: false },
+        ],
+        activeSavedRouteId: 'missing',
+      },
+      currentState(),
+    );
+    expect(merged.savedRoutes.map((route) => route.id)).toEqual(['home', 'work']);
+    expect(merged.activeSavedRouteId).toBe('home');
+
+    const selected = mergePersistedState(
+      {
+        savedRoutes: [{ id: 'home', name: 'Dom', from: 'batajnica', to: 'ovca', departureTime: '07:30', warnMinutes: 10, walkMinutes: 5, enabled: true }],
+        activeSavedRouteId: 'home',
+        lastSyncedAt: 1765700000000,
+      },
+      currentState(),
+    );
+    expect(selected.activeSavedRouteId).toBe('home');
+    expect(selected.lastSyncedAt).toBe(1765700000000);
   });
 });

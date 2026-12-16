@@ -36,6 +36,59 @@ export function OfflineBanner() {
   );
 }
 
+/** Format a sync/download timestamp for offline and diagnostics screens. */
+export function formatSyncTime(timestamp: number | null | undefined, locale: string): string | null {
+  if (timestamp === null || timestamp === undefined || !Number.isFinite(timestamp)) return null;
+  return new Intl.DateTimeFormat(locale, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(timestamp);
+}
+
+/**
+ * Transparent offline data card: what is available without internet, when it
+ * was last updated, and an explicit refresh action (queued until online).
+ */
+export function OfflineDataCard() {
+  const offline = useOffline();
+  const colors = useColors();
+  const { t, i18n } = useTranslation();
+  const pending = useTracked((state) => state.offlineRefreshPending);
+  const requestOfflineRefresh = useTracked((state) => state.requestOfflineRefresh);
+  const timetable = useTracked((state) => state.timetable);
+  const lastSyncedAt = useTracked((state) => state.lastSyncedAt);
+  const feedFetchedAt = useTracked((state) => state.feed.fetchedAt);
+  const savedRoutesCount = useTracked((state) => state.savedRoutes.length);
+  const trackedCount = useTracked((state) => state.tracked.length);
+  const largeText = useTracked((state) => state.settings.largeText);
+  if (!offline && !pending) return null;
+  const lastUpdate = formatSyncTime(lastSyncedAt ?? timetable.updatedAt ?? feedFetchedAt, i18n.language);
+  const source = timetable.source === 'server' ? t('diagTimetableSourceServer') : t('diagTimetableSourceBundled');
+  const actionLabel = pending ? t('offlineRefreshQueued') : offline ? t('offlineRefreshWhenOnline') : t('offlineRefreshNow');
+  return (
+    <View accessibilityLiveRegion="polite" style={[s.offlineCard, { backgroundColor: colors.surface, borderColor: colors.warning }]}>
+      <View style={s.offlineHead}>
+        <Feather name="cloud-off" size={18} color={colors.warning} accessibilityHidden />
+        <Text style={[s.offlineTitle, { color: colors.ink, fontSize: fontSize(16, largeText) }]}>{t('offlineDataTitle')}</Text>
+      </View>
+      <Text style={[s.offlineLine, { color: colors.ink, fontSize: fontSize(13, largeText) }]}>
+        {t('diagTimetable')}: {source} · {timetable.validFrom} – {timetable.validTo}
+      </Text>
+      <Text style={[s.offlineLine, { color: colors.muted, fontSize: fontSize(13, largeText) }]}>{t('offlineSavedSummary', { routes: savedRoutesCount, tracked: trackedCount })}</Text>
+      <Text style={[s.offlineLine, { color: colors.muted, fontSize: fontSize(13, largeText) }]}>{lastUpdate ? `${t('offlineLastUpdate')}: ${lastUpdate}` : t('offlineNeverUpdated')}</Text>
+      {pending && offline ? <Text style={[s.offlineQueued, { color: colors.warning }]}>{t('offlineRefreshQueued')}</Text> : null}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={actionLabel}
+        accessibilityState={{ disabled: pending }}
+        disabled={pending}
+        onPress={requestOfflineRefresh}
+        style={[s.offlineAction, { backgroundColor: colors.soft, opacity: pending ? 0.7 : 1 }]}
+      >
+        <Feather name="refresh-cw" size={16} color={colors.ink} accessibilityHidden />
+        <Text style={[s.offlineActionT, { color: colors.ink, fontSize: fontSize(14, largeText) }]}>{actionLabel}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 export function InfoButton({ onPress, label }: { onPress: () => void; label: string }) {
   const colors = useColors();
   return (
@@ -315,4 +368,11 @@ const s = StyleSheet.create({
   infoText: { fontSize: 13, lineHeight: 20 },
   offlineBanner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 5, borderBottomWidth: 1 },
   offlineBannerText: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
+  offlineCard: { borderRadius: r.card, borderWidth: 1, padding: 14, gap: 6, marginTop: 12 },
+  offlineHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  offlineTitle: { fontWeight: '700', flexShrink: 1 },
+  offlineLine: { lineHeight: 18 },
+  offlineQueued: { fontSize: 12, fontWeight: '600', lineHeight: 17 },
+  offlineAction: { minHeight: 44, borderRadius: 13, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 4, paddingHorizontal: 12 },
+  offlineActionT: { fontWeight: '600', flexShrink: 1, textAlign: 'center' },
 });

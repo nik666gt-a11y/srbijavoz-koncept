@@ -1,10 +1,12 @@
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
+import * as Network from 'expo-network';
 import i18n from './i18n';
 import { fetchLiveUpdates } from './api';
 import { feedDate, indexFeed, recordObservation, shouldNotify, signatureOf, signatureKey, isApproaching, type LiveUpdate, type Observation } from './live';
 import { notifyChange, notifyMeeting, notifyPlatformChange } from './notify';
-import { generate, scheduledServiceHours, tripFromId, type Trip } from './data';
+import { scheduledServiceHours, tripFromId, type Trip } from './data';
+import { matchingRouteTrips } from './saved-routes';
 import { useTracked } from './store';
 
 const POLL_MS = 30_000;
@@ -15,16 +17,6 @@ function currentMinute(): number {
   return now.getHours() * 60 + now.getMinutes();
 }
 
-function routeTrainNumbers(): Set<number> {
-  const { myRoute } = useTracked.getState();
-  if (!myRoute?.enabled) return new Set();
-  const candidates = generate(myRoute.from, myRoute.to, 0);
-  const [h = '0', m = '0'] = myRoute.departureTime.split(':');
-  const targetMin = Number(h) * 60 + Number(m);
-  const chosen = [...candidates].sort((a, b) => Math.abs(a.depart - targetMin) - Math.abs(b.depart - targetMin))[0];
-  return chosen && Math.abs(chosen.depart - targetMin) <= 60 ? new Set([chosen.number]) : new Set();
-}
-
 function matchingTrips(update: LiveUpdate): Array<{ trip: Trip; isMyRoute: boolean }> {
   const state = useTracked.getState();
   const subscriptions = new Map<string, { trip: Trip; isMyRoute: boolean }>();
@@ -32,10 +24,8 @@ function matchingTrips(update: LiveUpdate): Array<{ trip: Trip; isMyRoute: boole
     const trip = tripFromId(id);
     if (trip?.number === update.trainNumber) subscriptions.set(trip.id, { trip, isMyRoute: false });
   }
-  const routeNumbers = routeTrainNumbers();
-  if (routeNumbers.has(update.trainNumber) && state.myRoute) {
-    const trip = generate(state.myRoute.from, state.myRoute.to, 0).find((candidate) => candidate.number === update.trainNumber);
-    if (trip) subscriptions.set(trip.id, { trip, isMyRoute: true });
+  for (const { route, trip } of matchingRouteTrips(state.savedRoutes, update.trainNumber)) {
+    subscriptions.set(`${route.id}:${trip.id}`, { trip, isMyRoute: true });
   }
   return [...subscriptions.values()];
 }
@@ -66,6 +56,7 @@ async function refresh(): Promise<void> {
   const nextHistory = result.updates.reduce((history, update) => observationsFor(update).reduce((next, observation) => recordObservation(next, observation), history), stateBefore.reliability);
   if (nextHistory !== stateBefore.reliability) useTracked.getState().setReliability(nextHistory);
   useTracked.getState().setFeed({ updates: result.updates, fetchedAt: result.fetchedAt, available: true });
+  useTracked.getState().setLastSyncedAt(result.fetchedAt);
 
   if (!stateBefore.settings.notifications) return;
   const nowMin = currentMinute();
@@ -120,6 +111,7 @@ export function useLiveSync(): void {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let active = AppState.currentState === 'active';
+    let running = false;
     let failures = 0;
 
     function schedule(delay: number): void {
@@ -131,7 +123,8 @@ export function useLiveSync(): void {
     }
 
     async function run(): Promise<void> {
-      if (disposed || !active) return;
+      if (disposed || !active || running) return;
+      running = true;
       try {
         await refresh();
         failures = 0;
@@ -140,6 +133,8 @@ export function useLiveSync(): void {
         // Back off after failures instead of hammering an unreachable feed.
         failures = Math.min(failures + 1, 5);
         schedule(Math.min(POLL_MS * 2 ** failures, 10 * 60_000));
+      } finally {
+        running = false;
       }
     }
 
@@ -163,11 +158,22 @@ export function useLiveSync(): void {
       if (state === 'active') start();
       else stop();
     });
+    const networkSubscription = Network.addNetworkStateListener((state) => {
+      if (state.isConnected === true && state.isInternetReachable !== false) {
+        failures = 0;
+        if (active) {
+          if (timer) clearTimeout(timer);
+          timer = null;
+          void run();
+        }
+      }
+    });
     if (active) void run();
     return () => {
       disposed = true;
       stop();
       subscription.remove();
+      networkSubscription.remove();
     };
   }, []);
 }

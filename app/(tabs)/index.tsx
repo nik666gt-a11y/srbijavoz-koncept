@@ -5,8 +5,9 @@ import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { c, fontSize, r, useColors } from '../../src/theme';
 import { BG_VOZ_ROUTES, dayInfo, stationById, stationName } from '../../src/data';
-import { InfoButton, InfoSheet, OfflineBanner, StationField, type InfoRow } from '../../src/ui';
+import { InfoButton, InfoSheet, OfflineBanner, OfflineDataCard, StationField, type InfoRow } from '../../src/ui';
 import { useTracked } from '../../src/store';
+import { savedRouteLabel } from '../../src/saved-routes';
 import { useTranslation } from 'react-i18next';
 import { ScreenMotion } from '../../src/motion';
 
@@ -34,6 +35,9 @@ export default function Home() {
   const addRecent = useTracked((s) => s.addRecent);
   const quick = useTracked((s) => s.quick);
   const setQuick = useTracked((s) => s.setQuick);
+  const savedRoutes = useTracked((s) => s.savedRoutes);
+  const activeSavedRouteId = useTracked((s) => s.activeSavedRouteId);
+  const setActiveSavedRoute = useTracked((s) => s.setActiveSavedRoute);
   const { t, i18n } = useTranslation();
   const same = from === to;
   const bgVozStationIds = [...new Set(BG_VOZ_ROUTES.flat())];
@@ -63,6 +67,7 @@ export default function Home() {
           </View>
           <InfoSheet visible={infoOpen} onClose={() => setInfoOpen(false)} rows={infoRows} />
           <Text style={[s.h1, { color: colors.ink, fontSize: fontSize(38, largeText), lineHeight: fontSize(42, largeText) }]}>{t('homeTitle')}</Text>
+          <OfflineDataCard />
           <View style={[s.card, { backgroundColor: colors.surface, shadowColor: colors.ink }]}>
             <StationField label={t('from')} value={from} onChange={setFrom} />
             <View style={[s.div, { backgroundColor: colors.divider }]} />
@@ -121,6 +126,33 @@ export default function Home() {
               );
             })}
           </View>
+          {savedRoutes.length > 0 && (
+            <>
+              <Text style={[s.cap, { color: colors.muted }]}>{t('savedRoutes')}</Text>
+              <View style={s.chips}>
+                {savedRoutes.map((route) => {
+                  const active = route.id === activeSavedRouteId;
+                  return (
+                    <Pressable
+                      key={route.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => {
+                        setActiveSavedRoute(route.id);
+                        go(route.from, route.to);
+                      }}
+                      style={[s.quickChip, { backgroundColor: active ? colors.ink : colors.soft }]}
+                    >
+                      <Text style={[s.quickTitle, { color: active ? colors.bg : colors.ink }]}>{savedRouteLabel(route, i18n.language)}</Text>
+                      <Text style={[s.quickRoute, { color: active ? colors.bg : colors.muted }]}>
+                        {route.departureTime} · {stationName(stationById(route.from), i18n.language)} → {stationName(stationById(route.to), i18n.language)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </>
+          )}
           <Text style={[s.cap, { color: colors.muted }]}>{t('frequentRoutes')}</Text>
           <View style={s.chips}>
             {ROUTES.map(([f, toId]) => (

@@ -6,6 +6,7 @@ import { isCriticalServiceNotice, officialSrbijaVozUrl, selectNewCriticalService
 import { normalizeOfficialRssPosts, normalizeOfficialWordPressPosts } from './news-source.mjs';
 import { infoPostsToLiveUpdates, mergeNewsFeeds, parseOfficialInfoPosts } from './info-feed.mjs';
 import { clientKey, createRateLimiter } from './rate-limit.mjs';
+import { routeNumbers, sanitizePushRoutes, subscriptionRoutes } from './route-subscriptions.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT ?? 8787);
@@ -69,7 +70,10 @@ if (!state.delivered || typeof state.delivered !== 'object') state.delivered = {
 if (!Array.isArray(state.news)) state.news = [];
 if (typeof state.newsFetchedAt !== 'number' || !Number.isFinite(state.newsFetchedAt)) state.newsFetchedAt = null;
 if (!state.newsPushQueue || typeof state.newsPushQueue !== 'object') state.newsPushQueue = {};
-for (const subscription of state.subscriptions) if (typeof subscription.enabled !== 'boolean') subscription.enabled = true;
+for (const subscription of state.subscriptions) {
+  if (typeof subscription.enabled !== 'boolean') subscription.enabled = true;
+  if (!Array.isArray(subscription.routes)) subscription.routes = [];
+}
 let newsAvailable = Boolean(state.newsFetchedAt && Date.now() - state.newsFetchedAt <= NEWS_MAX_AGE_MS);
 let timetable = await readJson(timetablePath, null);
 
@@ -204,15 +208,18 @@ function routeDepartureMinute(trainNumber, fromId, toId) {
 }
 
 function isRouteCancellationWithinHour(sub, update) {
-  if (update.status !== 'cancelled' || !sub.myRoute?.enabled || !(sub.myRouteNumbers ?? []).includes(update.trainNumber)) return false;
+  if (update.status !== 'cancelled') return false;
   const parts = belgradeParts();
   const run = runByNumber(update.trainNumber);
   if (!isServiceToday(parts, run)) return false;
-  const departure = routeDepartureMinute(update.trainNumber, sub.myRoute.from, sub.myRoute.to);
-  if (departure === null) return false;
   const nowMinute = parts.hour * 60 + parts.minute;
-  const delta = departure + Math.max(0, update.delayMin ?? 0) - nowMinute;
-  return delta >= 0 && delta <= 60;
+  return subscriptionRoutes(sub).some((route) => {
+    if (route.enabled === false || !(route.numbers ?? []).includes(update.trainNumber)) return false;
+    const departure = routeDepartureMinute(update.trainNumber, route.from, route.to);
+    if (departure === null) return false;
+    const delta = departure + Math.max(0, update.delayMin ?? 0) - nowMinute;
+    return delta >= 0 && delta <= 60;
+  });
 }
 
 function scheduledHours(trainNumber) {
@@ -495,27 +502,29 @@ async function sendScheduledMyRouteAlerts() {
   const nowMinute = parts.hour * 60 + parts.minute;
   const byTrain = new Map(state.live.map((item) => [item.trainNumber, item]));
   for (const sub of state.subscriptions) {
-    const route = sub.myRoute;
-    if (!route?.enabled) continue;
-    const numbers = sub.myRouteNumbers ?? [];
-    for (const trainNumber of numbers) {
-      const run = runByNumber(trainNumber);
-      if (!isServiceToday(parts, run)) continue;
-      const departure = routeDepartureMinute(trainNumber, route.from, route.to);
-      if (departure === null) continue;
-      const update = byTrain.get(trainNumber);
-      if (update?.status === 'cancelled') continue;
-      const effectiveDeparture = departure + Math.max(0, update?.delayMin ?? 0);
-      const remaining = effectiveDeparture - nowMinute;
-      const warn = Number(route.warnMinutes ?? 10);
-      if (remaining < 0 || remaining > warn) continue;
-      if (isQuiet(parts, sub.quietHours)) continue;
-      const leaveIn = Math.max(0, remaining - Number(route.walkMinutes ?? 5) - 5);
-      const platform = update?.platform === undefined ? '' : `, peron ${update.platform}`;
-      await sendExpoPush(sub, 'Moj put', `Voz za ${remaining} min${platform}, krenite za ${leaveIn} min`, `myroute:${parts.date}:${trainNumber}`, {
-        trainNumber,
-        status: update?.status ?? 'scheduled',
-      });
+    for (const route of subscriptionRoutes(sub)) {
+      if (route.enabled === false) continue;
+      const numbers = Array.isArray(route.numbers) ? route.numbers : [];
+      for (const trainNumber of numbers) {
+        const run = runByNumber(trainNumber);
+        if (!isServiceToday(parts, run)) continue;
+        const departure = routeDepartureMinute(trainNumber, route.from, route.to);
+        if (departure === null) continue;
+        const update = byTrain.get(trainNumber);
+        if (update?.status === 'cancelled') continue;
+        const effectiveDeparture = departure + Math.max(0, update?.delayMin ?? 0);
+        const remaining = effectiveDeparture - nowMinute;
+        const warn = Number(route.warnMinutes ?? 10);
+        if (remaining < 0 || remaining > warn) continue;
+        if (isQuiet(parts, sub.quietHours)) continue;
+        const leaveIn = Math.max(0, remaining - Number(route.walkMinutes ?? 5) - 5);
+        const platform = update?.platform === undefined ? '' : `, peron ${update.platform}`;
+        const title = route.name ? `Moj put · ${route.name}` : 'Moj put';
+        await sendExpoPush(sub, title, `Voz za ${remaining} min${platform}, krenite za ${leaveIn} min`, `myroute:${parts.date}:${route.id || `${route.from}-${route.to}`}:${trainNumber}`, {
+          trainNumber,
+          status: update?.status ?? 'scheduled',
+        });
+      }
     }
   }
 }
@@ -650,14 +659,17 @@ const server = http.createServer(async (req, res) => {
     try {
       const body = await readBody(req);
       if (typeof body.token !== 'string' || !body.token.startsWith('ExponentPushToken[')) return send(res, 400, { error: 'valid Expo token is required' });
+      const routes = sanitizePushRoutes(body.routes);
+      const selectedRouteNumbers = [...new Set([...(Array.isArray(body.myRouteNumbers) ? body.myRouteNumbers.filter(Number.isFinite) : []), ...routeNumbers(routes)])].slice(0, 100);
       const next = {
         token: body.token,
         enabled: body.enabled !== false,
         myRoute: recordLike(body.myRoute) ? body.myRoute : null,
+        routes,
         trackedNumbers: Array.isArray(body.trackedNumbers) ? body.trackedNumbers.filter(Number.isFinite).slice(0, 100) : [],
         watchedNumbers: Array.isArray(body.watchedNumbers) ? body.watchedNumbers.filter(Number.isFinite).slice(0, 100) : [],
         watchedTrips: Array.isArray(body.watchedTrips) ? body.watchedTrips.filter((item) => recordLike(item) && Number.isFinite(item.number) && Number.isFinite(item.arriveMin)).slice(0, 100) : [],
-        myRouteNumbers: Array.isArray(body.myRouteNumbers) ? body.myRouteNumbers.filter(Number.isFinite).slice(0, 10) : [],
+        myRouteNumbers: selectedRouteNumbers,
         quietHours: recordLike(body.quietHours) ? body.quietHours : { enabled: false },
         updatedAt: Date.now(),
       };

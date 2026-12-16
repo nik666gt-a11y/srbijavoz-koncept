@@ -5,21 +5,18 @@ import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useNetworkState } from 'expo-network';
+import { useQueryClient } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 import { c, fontSize, useColors } from '../src/theme';
 import { hasServer } from '../src/api';
 import { useTracked } from '../src/store';
-import { refreshTimetableOnWifi } from '../src/offline';
+import { refreshTimetableOnReconnect } from '../src/offline';
 import { ScreenMotion } from '../src/motion';
-import { OfflineBanner } from '../src/ui';
-
-function formatTimestamp(timestamp: number | null, locale: string): string | null {
-  if (timestamp === null || !Number.isFinite(timestamp)) return null;
-  return new Intl.DateTimeFormat(locale, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(timestamp);
-}
+import { OfflineBanner, formatSyncTime } from '../src/ui';
 
 export default function DiagnosticsScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const colors = useColors();
   const { t, i18n } = useTranslation();
   const network = useNetworkState();
@@ -31,22 +28,39 @@ export default function DiagnosticsScreen() {
   const recent = useTracked((state) => state.recent);
   const recentStations = useTracked((state) => state.recentStations);
   const reliability = useTracked((state) => state.reliability);
+  const savedRoutes = useTracked((state) => state.savedRoutes);
+  const lastSyncedAt = useTracked((state) => state.lastSyncedAt);
+  const offlineRefreshPending = useTracked((state) => state.offlineRefreshPending);
+  const requestOfflineRefresh = useTracked((state) => state.requestOfflineRefresh);
+  const setLastSyncedAt = useTracked((state) => state.setLastSyncedAt);
   const [refreshing, setRefreshing] = useState(false);
 
   const offline = network.isConnected === false || network.isInternetReachable === false;
-  const lastFetch = formatTimestamp(feed.fetchedAt, i18n.language);
-  const updatedAt = formatTimestamp(timetable.updatedAt, i18n.language);
+  const lastFetch = formatSyncTime(feed.fetchedAt, i18n.language);
+  const updatedAt = formatSyncTime(timetable.updatedAt, i18n.language);
+  const lastUpdate = formatSyncTime(lastSyncedAt ?? timetable.updatedAt ?? feed.fetchedAt, i18n.language);
   const observations = Object.values(reliability).reduce((total, entries) => total + entries.length, 0);
   const timetableSource = timetable.source === 'server' ? t('diagTimetableSourceServer') : t('diagTimetableSourceBundled');
 
   const refresh = async (): Promise<void> => {
+    if (offline) {
+      requestOfflineRefresh();
+      return;
+    }
     setRefreshing(true);
     try {
-      await refreshTimetableOnWifi();
+      const updated = await refreshTimetableOnReconnect();
+      if (updated) {
+        await queryClient.invalidateQueries({ queryKey: ['search'] });
+        await queryClient.invalidateQueries({ queryKey: ['board'] });
+      }
+      await queryClient.invalidateQueries();
+      if (hasServer()) setLastSyncedAt(Date.now());
     } finally {
       setRefreshing(false);
     }
   };
+  const refreshLabel = offlineRefreshPending && offline ? t('offlineRefreshQueued') : offline ? t('offlineRefreshWhenOnline') : t('diagRefresh');
 
   const rows: Array<{ label: string; value: string; hint?: string }> = [
     { label: t('diagAppVersion'), value: Constants.expoConfig?.version ?? '—' },
@@ -56,11 +70,13 @@ export default function DiagnosticsScreen() {
     { label: t('diagLiveFeed'), value: feed.available ? t('diagLiveAvailable') : t('diagLiveUnavailable') },
     { label: t('diagUpdates'), value: String(feed.updates.length) },
     { label: t('diagLastFetch'), value: lastFetch ?? t('diagNever') },
+    { label: t('offlineLastUpdate'), value: lastUpdate ?? t('offlineNeverUpdated') },
     {
       label: t('diagTimetable'),
       value: timetableSource,
       hint: `${t('timetableValidity', { version: timetable.version, from: timetable.validFrom, to: timetable.validTo })}${updatedAt ? ` · ${t('diagTimetableUpdated')}: ${updatedAt}` : ''}`,
     },
+    { label: t('savedRoutes'), value: String(savedRoutes.length) },
     { label: t('diagTracked'), value: String(tracked.length) },
     { label: t('diagWatched'), value: String(watched.length) },
     { label: t('diagRecentRoutes'), value: String(recent.length) },
@@ -91,9 +107,14 @@ export default function DiagnosticsScreen() {
               </View>
             ))}
           </View>
-          <Pressable accessibilityRole="button" disabled={refreshing} onPress={() => void refresh()} style={[s.refresh, { backgroundColor: colors.soft }]}>
-            <Feather name="refresh-cw" size={16} color={colors.ink} />
-            <Text style={[s.refreshText, { color: colors.ink }]}>{t('diagRefresh')}</Text>
+          <Pressable
+            accessibilityRole="button"
+            disabled={refreshing || (offline && offlineRefreshPending)}
+            onPress={() => void refresh()}
+            style={[s.refresh, { backgroundColor: colors.soft, opacity: refreshing || (offline && offlineRefreshPending) ? 0.7 : 1 }]}
+          >
+            <Feather name="refresh-cw" size={16} color={colors.ink} accessibilityHidden />
+            <Text style={[s.refreshText, { color: colors.ink }]}>{refreshLabel}</Text>
           </Pressable>
         </ScrollView>
       </SafeAreaView>

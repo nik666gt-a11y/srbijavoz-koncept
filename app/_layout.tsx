@@ -6,12 +6,14 @@ import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persi
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AccessibilityInfo, AppState, useColorScheme } from 'react-native';
 import { useEffect, useState } from 'react';
+import { useNetworkState } from 'expo-network';
 import { useTracked } from '../src/store';
 import { useLiveSync } from '../src/useLiveSync';
 import { hasServer } from '../src/api';
-import { loadCachedTimetable, refreshTimetableOnWifi, registerTimetableBackgroundRefresh } from '../src/offline';
-import { generate, tripFromId } from '../src/data';
-import { registerPushDevice } from '../src/push-registration';
+import { loadCachedTimetable, refreshTimetableOnReconnect, refreshTimetableOnWifi, registerTimetableBackgroundRefresh } from '../src/offline';
+import { tripFromId } from '../src/data';
+import { routePreferredTrip } from '../src/saved-routes';
+import { registerPushDevice, type PushRouteSubscription } from '../src/push-registration';
 import { setNotificationHandler } from '../src/notify';
 import '../src/i18n';
 import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
@@ -26,9 +28,13 @@ export default function Root() {
   const settings = useTracked((s) => s.settings);
   const trackedIds = useTracked((s) => s.tracked);
   const watchedIds = useTracked((s) => s.watched);
-  const myRoute = useTracked((s) => s.myRoute);
+  const savedRoutes = useTracked((s) => s.savedRoutes);
+  const offlineRefreshPending = useTracked((s) => s.offlineRefreshPending);
+  const clearOfflineRefresh = useTracked((s) => s.clearOfflineRefresh);
   const quietHours = settings.quietHours;
   const scheme = useColorScheme();
+  const networkState = useNetworkState();
+  const offline = networkState.isConnected === false || networkState.isInternetReachable === false;
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
   const dark = settings.theme === 'dark' || (settings.theme === 'system' && scheme === 'dark');
   const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, SpaceGrotesk_500Medium, SpaceGrotesk_700Bold });
@@ -81,26 +87,31 @@ export default function Root() {
       return trip && terminal ? [{ number: trip.number, arriveMin: terminal.time, stationName: terminal.station.name }] : [];
     });
     const watchedNumbers = [...new Set(watchedTrips.map((trip) => trip.number))];
-    const candidates = myRoute?.enabled ? generate(myRoute.from, myRoute.to, 0) : [];
-    const [routeHour = '0', routeMinute = '0'] = myRoute?.departureTime.split(':') ?? [];
-    const routeTarget = Number(routeHour) * 60 + Number(routeMinute);
-    const preferredTrip = [...candidates].sort((a, b) => Math.abs(a.depart - routeTarget) - Math.abs(b.depart - routeTarget))[0];
-    const myRouteNumbers = preferredTrip && Math.abs(preferredTrip.depart - routeTarget) <= 60 ? [preferredTrip.number] : [];
-    void registerPushDevice({ myRoute, trackedNumbers: [...new Set([...trackedNumbers, ...myRouteNumbers])], watchedNumbers, watchedTrips, myRouteNumbers, quietHours }, settings.notifications);
-  }, [
-    settings.notifications,
-    trackedIds.join(','),
-    watchedIds.join(','),
-    myRoute?.from,
-    myRoute?.to,
-    myRoute?.departureTime,
-    myRoute?.enabled,
-    myRoute?.warnMinutes,
-    myRoute?.walkMinutes,
-    quietHours.enabled,
-    quietHours.startHour,
-    quietHours.endHour,
-  ]);
+    const enabledRoutes = savedRoutes.filter((route) => route.enabled);
+    const pushRoutes: PushRouteSubscription[] = enabledRoutes.map((route) => {
+      const trip = routePreferredTrip(route);
+      return { ...route, numbers: trip ? [trip.number] : [] };
+    });
+    const myRouteNumbers = [...new Set(pushRoutes.flatMap((route) => route.numbers))].slice(0, 100);
+    const myRoute = enabledRoutes[0] ?? null;
+    void registerPushDevice(
+      { myRoute, routes: pushRoutes, trackedNumbers: [...new Set([...trackedNumbers, ...myRouteNumbers])], watchedNumbers, watchedTrips, myRouteNumbers, quietHours },
+      settings.notifications,
+    );
+  }, [settings.notifications, trackedIds.join(','), watchedIds.join(','), savedRoutes, quietHours.enabled, quietHours.startHour, quietHours.endHour]);
+  useEffect(() => {
+    if (offline || !offlineRefreshPending) return;
+    clearOfflineRefresh();
+    void (async () => {
+      const updated = await refreshTimetableOnReconnect();
+      if (updated) {
+        await queryClient.invalidateQueries({ queryKey: ['search'] });
+        await queryClient.invalidateQueries({ queryKey: ['board'] });
+      }
+      await queryClient.invalidateQueries();
+      if (hasServer()) useTracked.getState().setLastSyncedAt(Date.now());
+    })();
+  }, [offline, offlineRefreshPending, clearOfflineRefresh]);
   useEffect(() => {
     let mounted = true;
     void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {

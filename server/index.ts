@@ -48,10 +48,22 @@ type LiveCache = {
   failureCode?: NewsFailureCode;
 };
 type QuietHours = { enabled?: boolean; startHour?: number; endHour?: number };
+type PushRoute = {
+  id: string;
+  name: string;
+  from: string;
+  to: string;
+  departureTime: string;
+  warnMinutes: number;
+  walkMinutes: number;
+  enabled: boolean;
+  numbers: number[];
+};
 type PushSubscription = {
   token: string;
   enabled: boolean;
   myRoute: Record<string, unknown> | null;
+  routes: PushRoute[];
   trackedNumbers: number[];
   watchedNumbers: number[];
   watchedTrips: Array<{ number: number; arriveMin: number; stationName: string }>;
@@ -571,6 +583,33 @@ function numberList(value: unknown, max = MAX_NUMBER_LIST): number[] {
   return [...new Set(value.filter((item): item is number => typeof item === 'number' && Number.isInteger(item) && item > 0))].slice(0, max);
 }
 
+function sanitizePushRoutes(value: unknown): PushRoute[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .flatMap((route, index) => {
+      if (!isRecord(route) || typeof route.from !== 'string' || typeof route.to !== 'string' || route.from === route.to) return [];
+      if (typeof route.departureTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(route.departureTime)) return [];
+      const number = (input: unknown, fallback: number, min: number, max: number): number => {
+        const parsed = Number(input);
+        return Number.isFinite(parsed) ? Math.max(min, Math.min(max, Math.round(parsed))) : fallback;
+      };
+      return [
+        {
+          id: typeof route.id === 'string' && route.id.trim() ? route.id.trim().slice(0, 64) : `route-${index}`,
+          name: typeof route.name === 'string' ? route.name.trim().slice(0, 80) : '',
+          from: route.from.slice(0, 64),
+          to: route.to.slice(0, 64),
+          departureTime: route.departureTime,
+          warnMinutes: number(route.warnMinutes, 10, 1, 120),
+          walkMinutes: number(route.walkMinutes, 5, 0, 120),
+          enabled: route.enabled !== false,
+          numbers: numberList(route.numbers, 10),
+        },
+      ];
+    })
+    .slice(0, 20);
+}
+
 function sanitizeSubscription(value: unknown, now: number): PushSubscription | null {
   if (!isRecord(value) || !isTrustedExpoToken(value.token)) return null;
   const rawQuiet = isRecord(value.quietHours) ? value.quietHours : {};
@@ -586,14 +625,17 @@ function sanitizeSubscription(value: unknown, now: number): PushSubscription | n
         .slice(0, MAX_NUMBER_LIST)
     : [];
   const myRoute = isRecord(value.myRoute) ? value.myRoute : null;
+  const routes = sanitizePushRoutes(value.routes);
+  const routeNumbers = routes.filter((route) => route.enabled).flatMap((route) => route.numbers);
   return {
     token: value.token,
     enabled: value.enabled !== false,
     myRoute,
+    routes,
     trackedNumbers: numberList(value.trackedNumbers),
     watchedNumbers: numberList(value.watchedNumbers),
     watchedTrips,
-    myRouteNumbers: numberList(value.myRouteNumbers, 10),
+    myRouteNumbers: numberList([...(Array.isArray(value.myRouteNumbers) ? value.myRouteNumbers : []), ...routeNumbers], 100),
     quietHours: { enabled: rawQuiet.enabled === true, startHour, endHour },
     updatedAt: now,
   };

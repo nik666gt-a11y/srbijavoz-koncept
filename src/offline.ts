@@ -25,6 +25,7 @@ function syncTimetableState(source: 'bundled' | 'server', updatedAt: number | nu
     updatedAt,
     source,
   });
+  if (source === 'server' && updatedAt) useTracked.getState().setLastSyncedAt(updatedAt);
 }
 
 async function discardCachedTimetable(): Promise<void> {
@@ -57,13 +58,13 @@ export async function loadCachedTimetable(): Promise<boolean> {
   }
 }
 
-/** Download and atomically cache a newer timetable, only on Wi-Fi. */
-export async function refreshTimetableOnWifi(): Promise<boolean> {
+async function downloadTimetable(requireWifi: boolean): Promise<boolean> {
   const base = getServerUrl();
   if (!base) return false;
   try {
     const network = await Network.getNetworkStateAsync();
-    if (network.type !== Network.NetworkStateType.WIFI || network.isConnected !== true) return false;
+    if (network.isConnected !== true) return false;
+    if (requireWifi && network.type !== Network.NetworkStateType.WIFI) return false;
     const current = useTracked.getState().timetable;
     const version = await fetchTimetableVersion({
       version: current.version || TIMETABLE_VERSION,
@@ -85,6 +86,16 @@ export async function refreshTimetableOnWifi(): Promise<boolean> {
     // Retain the previously bundled/cached timetable; offline never blanks the screen.
     return false;
   }
+}
+
+/** Download and atomically cache a newer timetable, only on Wi-Fi. */
+export async function refreshTimetableOnWifi(): Promise<boolean> {
+  return downloadTimetable(true);
+}
+
+/** Retry a timetable update as soon as any working connection returns. */
+export async function refreshTimetableOnReconnect(): Promise<boolean> {
+  return downloadTimetable(false);
 }
 
 TaskManager.defineTask(TASK_NAME, async ({ error }) => {
