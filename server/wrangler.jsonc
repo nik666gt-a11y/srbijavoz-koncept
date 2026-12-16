@@ -7,15 +7,15 @@
   "compatibility_date": "2026-12-12",
   "workers_dev": true,
   "triggers": {
-    "crons": ["* * * * *"]
+    "crons": ["* * * * *"],
   },
   "kv_namespaces": [
     {
       "binding": "SRBIJAVOZ_KV",
-      "id": "f3bccd4ccebc40ddaf2e416103d500e4"
-    }
+      "id": "f3bccd4ccebc40ddaf2e416103d500e4",
+    },
   ],
   "observability": {
-    "enabled": true
-  }
+    "enabled": true,
+  },
 }

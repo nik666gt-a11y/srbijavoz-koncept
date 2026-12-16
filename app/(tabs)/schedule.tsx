@@ -28,54 +28,109 @@ export default function Schedule() {
   const liveStatusText = !hasServer() ? t('liveNeedsServer') : feed.available ? t('liveConfigured') : t('liveFeedUnavailable');
   const serviceDate = serviceDateKey(0);
   const timetableInfo = getPublishedTimetableInfo(serviceDate) ?? getCurrentPublishedTimetableInfo();
-  const { data = [], refetch, isRefetching } = useQuery({ queryKey: ['board', st, arrivals, serviceDate, TIMETABLE_VERSION], queryFn: () => trainApi.departures(st, arrivals), refetchInterval: 30_000 });
+  const {
+    data = [],
+    refetch,
+    isRefetching,
+  } = useQuery({ queryKey: ['board', st, arrivals, serviceDate, TIMETABLE_VERSION], queryFn: () => trainApi.departures(st, arrivals), refetchInterval: 30_000 });
   const timetableValid = isPublishedBgStation(st) && isPublishedBgTimetableValid(0);
   const list = timetableValid ? applyLive(data, updates) : [];
-  const timetableLabel = isPublishedBgStation(st) ? t(timetableInfo.provisional ? 'publishedTimetable' : 'previousTimetable') : isBgVozStation(st) ? t('bgBranchScheduleUnavailable') : t('scheduleNotLoaded');
+  const timetableLabel = isPublishedBgStation(st)
+    ? t(timetableInfo.provisional ? 'publishedTimetable' : 'previousTimetable')
+    : isBgVozStation(st)
+      ? t('bgBranchScheduleUnavailable')
+      : t('scheduleNotLoaded');
   const infoRows: InfoRow[] = [
     { text: timetableLabel, tone: timetableInfo.provisional ? 'warning' : 'muted' },
-    ...(isPublishedBgStation(st) ? [{
-      text: timetableValid
-        ? t('timetableValidity', { version: timetableInfo.version, from: timetableInfo.validFrom, to: timetableInfo.validTo })
-        : t('publishedScheduleExpired', { from: timetableInfo.validFrom, to: timetableInfo.validTo }),
-      tone: timetableValid ? 'muted' as const : 'warning' as const,
-    }] : []),
+    ...(isPublishedBgStation(st)
+      ? [
+          {
+            text: timetableValid
+              ? t('timetableValidity', { version: timetableInfo.version, from: timetableInfo.validFrom, to: timetableInfo.validTo })
+              : t('publishedScheduleExpired', { from: timetableInfo.validFrom, to: timetableInfo.validTo }),
+            tone: timetableValid ? ('muted' as const) : ('warning' as const),
+          },
+        ]
+      : []),
     ...(isPublishedBgStation(st) && timetableValid ? [{ text: t(timetableInfo.provisional ? 'publishedScheduleNote' : 'previousScheduleNote'), tone: 'warning' as const }] : []),
-    { text: liveStatusText, tone: hasServer() && feed.available ? 'success' as const : 'warning' as const },
+    { text: liveStatusText, tone: hasServer() && feed.available ? ('success' as const) : ('warning' as const) },
   ];
   return (
-    <ScreenMotion><SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
-      <View style={s.head}>
-        <Text style={[s.h1, { color: colors.ink }]}>{t('schedule')}</Text>
-        <InfoButton onPress={() => setInfoOpen(true)} label={t('infoTitle')} />
-      </View>
-      <InfoSheet visible={infoOpen} onClose={() => setInfoOpen(false)} rows={infoRows} />
-      <View style={[s.pick, { backgroundColor: colors.surface }]}><StationField label={t('station')} value={st} onChange={(stationId) => setSchedule({ stationId })} accent /></View>
-      <View style={s.modes}><Pressable accessibilityRole="button" onPress={() => setSchedule({ arrivals: false })} style={[s.mode, { backgroundColor: arrivals ? colors.soft : colors.ink }]}><Text style={[s.modeText, { color: arrivals ? colors.ink : colors.bg }]}>{t('departures')}</Text></Pressable><Pressable accessibilityRole="button" onPress={() => setSchedule({ arrivals: true })} style={[s.mode, { backgroundColor: arrivals ? colors.ink : colors.soft }]}><Text style={[s.modeText, { color: arrivals ? colors.bg : colors.ink }]}>{t('arrivals')}</Text></Pressable></View>
-      <FlashList
-        data={list}
-        keyExtractor={(t) => t.id}
-        contentContainerStyle={{ padding: 24, gap: 8 }}
-        ListEmptyComponent={isPublishedBgStation(st) && !timetableValid ? null : <Text style={[s.empty, { color: colors.muted }]}>{isBgVozStation(st) && !isPublishedBgStation(st) ? t('bgBranchScheduleUnavailable') : t('noDepartures')}</Text>}
-        refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}
-        renderItem={({ item }) => {
-          const route = routeForTrip(item);
-          const routeTint = route ? routeColor(route, colors) : undefined;
-          return <Pressable onPress={() => router.push(`/trip/${item.id}`)} style={[s.row, { backgroundColor: colors.surface, borderLeftWidth: routeTint || item.status === 'cancelled' ? 4 : 0, borderLeftColor: item.status === 'cancelled' ? colors.accent : routeTint ?? colors.accent }]}>
-            <View style={{ width: 72 }}><Text style={[s.time, { color: colors.ink, fontSize: fontSize(20, largeText) }]}>{fmt(arrivals ? item.arrive : item.depart)}</Text><Text style={[s.source, { color: colors.muted }]}>{item.source === 'feed' ? t('sourceFeed', { time: item.sourceTime ?? '' }) : t('sourceSchedule')}</Text></View>
-            <View style={{ flex: 1 }}>
-              <View style={s.destRow}>
-                {routeTint ? <View style={[s.routeDot, { backgroundColor: routeTint }]} /> : null}
-                <Text style={[s.dest, { color: colors.ink }]}>{arrivals ? item.from.name : item.to.name}</Text>
-              </View>
-              <Text style={[s.sub, { color: colors.muted }]}>{item.type} {item.number}{item.platform ? ` · ${t('platform', { number: item.platform })}` : ''}</Text>
-              {item.live?.reason ? <Text style={[s.sub, { color: item.status === 'cancelled' ? colors.accent : colors.muted }]}>{item.live.reason}</Text> : null}
-            </View>
-            <StatusBadge trip={item} />
-          </Pressable>;
-        }}
-      />
-    </SafeAreaView></ScreenMotion>
+    <ScreenMotion>
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
+        <View style={s.head}>
+          <Text style={[s.h1, { color: colors.ink }]}>{t('schedule')}</Text>
+          <InfoButton onPress={() => setInfoOpen(true)} label={t('infoTitle')} />
+        </View>
+        <InfoSheet visible={infoOpen} onClose={() => setInfoOpen(false)} rows={infoRows} />
+        <View style={[s.pick, { backgroundColor: colors.surface }]}>
+          <StationField label={t('station')} value={st} onChange={(stationId) => setSchedule({ stationId })} accent />
+        </View>
+        <View style={s.modes}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: !arrivals }}
+            onPress={() => setSchedule({ arrivals: false })}
+            style={[s.mode, { backgroundColor: arrivals ? colors.soft : colors.ink }]}
+          >
+            <Text style={[s.modeText, { color: arrivals ? colors.ink : colors.bg }]}>{t('departures')}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: arrivals }}
+            onPress={() => setSchedule({ arrivals: true })}
+            style={[s.mode, { backgroundColor: arrivals ? colors.ink : colors.soft }]}
+          >
+            <Text style={[s.modeText, { color: arrivals ? colors.bg : colors.ink }]}>{t('arrivals')}</Text>
+          </Pressable>
+        </View>
+        <FlashList
+          data={list}
+          keyExtractor={(t) => t.id}
+          contentContainerStyle={{ padding: 24, gap: 8 }}
+          ListEmptyComponent={
+            isPublishedBgStation(st) && !timetableValid ? null : (
+              <Text style={[s.empty, { color: colors.muted }]}>{isBgVozStation(st) && !isPublishedBgStation(st) ? t('bgBranchScheduleUnavailable') : t('noDepartures')}</Text>
+            )
+          }
+          refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}
+          renderItem={({ item }) => {
+            const route = routeForTrip(item);
+            const routeTint = route ? routeColor(route, colors) : undefined;
+            return (
+              <Pressable
+                onPress={() => router.push(`/trip/${item.id}`)}
+                style={[
+                  s.row,
+                  {
+                    backgroundColor: colors.surface,
+                    borderLeftWidth: routeTint || item.status === 'cancelled' ? 4 : 0,
+                    borderLeftColor: item.status === 'cancelled' ? colors.accent : (routeTint ?? colors.accent),
+                  },
+                ]}
+              >
+                <View style={{ width: 72 }}>
+                  <Text style={[s.time, { color: colors.ink, fontSize: fontSize(20, largeText) }]}>{fmt(arrivals ? item.arrive : item.depart)}</Text>
+                  <Text style={[s.source, { color: colors.muted }]}>{item.source === 'feed' ? t('sourceFeed', { time: item.sourceTime ?? '' }) : t('sourceSchedule')}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={s.destRow}>
+                    {routeTint ? <View style={[s.routeDot, { backgroundColor: routeTint }]} /> : null}
+                    <Text style={[s.dest, { color: colors.ink }]}>{arrivals ? item.from.name : item.to.name}</Text>
+                  </View>
+                  <Text style={[s.sub, { color: colors.muted }]}>
+                    {item.type} {item.number}
+                    {item.platform ? ` · ${t('platform', { number: item.platform })}` : ''}
+                  </Text>
+                  {item.live?.reason ? <Text style={[s.sub, { color: item.status === 'cancelled' ? colors.accent : colors.muted }]}>{item.live.reason}</Text> : null}
+                </View>
+                <StatusBadge trip={item} />
+              </Pressable>
+            );
+          }}
+        />
+      </SafeAreaView>
+    </ScreenMotion>
   );
 }
 
@@ -84,11 +139,14 @@ const s = StyleSheet.create({
   h1: { fontSize: 32, fontWeight: '700', color: c.ink },
   pick: { marginHorizontal: 24, marginTop: 12, backgroundColor: c.surface, borderRadius: r.card, paddingHorizontal: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: c.surface, borderRadius: 16, padding: 14, minHeight: 64 },
-  time: { fontSize: 20, fontWeight: '700', color: c.ink, width: 72 }, source: { fontSize: 9, lineHeight: 12 },
+  time: { fontSize: 20, fontWeight: '700', color: c.ink, width: 72 },
+  source: { fontSize: 9, lineHeight: 12 },
   destRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   routeDot: { width: 8, height: 8, borderRadius: 4 },
   dest: { fontSize: 16, fontWeight: '600', color: c.ink },
   sub: { fontSize: 12, color: c.muted },
   empty: { color: c.muted, textAlign: 'center', marginTop: 32 },
-  modes: { flexDirection: 'row', gap: 8, marginHorizontal: 24, marginTop: 12 }, mode: { flex: 1, backgroundColor: c.soft, borderRadius: 14, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, modeText: { color: c.ink, fontWeight: '600' },
+  modes: { flexDirection: 'row', gap: 8, marginHorizontal: 24, marginTop: 12 },
+  mode: { flex: 1, backgroundColor: c.soft, borderRadius: 14, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  modeText: { color: c.ink, fontWeight: '600' },
 });

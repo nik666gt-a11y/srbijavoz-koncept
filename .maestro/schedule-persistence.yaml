@@ -1,0 +1,13 @@
+appId: rs.srbijavoz.koncept
+name: Timetable station persists across relaunch
+---
+- launchApp:
+    clearState: true
+- tapOn: 'Red vožnje'
+- tapOn: 'Stanica: Beograd Centar'
+- tapOn: 'Ovča'
+- assertVisible: 'Ovča'
+- stopApp
+- launchApp
+- tapOn: 'Red vožnje'
+- assertVisible: 'Ovča'

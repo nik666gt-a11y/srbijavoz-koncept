@@ -1,10 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  isCriticalServiceNotice,
-  officialSrbijaVozUrl,
-  selectNewCriticalServiceNotices,
-} from './news-policy.mjs';
+import { isCriticalServiceNotice, officialSrbijaVozUrl, selectNewCriticalServiceNotices } from './news-policy.mjs';
 
 test('classifies Cyrillic route-organization notices as critical', () => {
   assert.equal(isCriticalServiceNotice({ title: 'Измена у организацији саобраћаја на релацији Лапово – Краљево' }), true);
@@ -47,6 +43,9 @@ test('queues only newly published critical notices, not general, old, known or f
     { id: 6, publishedAt: '2026-12-10T10:00:00.000Z', title: 'Otkazivanje vozova na relaciji Beograd – Resnik' },
   ];
   const selected = selectNewCriticalServiceNotices(articles, new Set([1]), fetchedAt, now);
-  assert.deepEqual(selected.map((article) => article.id), [3]);
+  assert.deepEqual(
+    selected.map((article) => article.id),
+    [3],
+  );
   assert.deepEqual(selectNewCriticalServiceNotices(articles, new Set(), null, now), []);
 });

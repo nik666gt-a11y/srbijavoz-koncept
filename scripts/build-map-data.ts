@@ -10,13 +10,19 @@ type Point = { id: string; lat: number; lon: number };
 type RawEdge = { a: Point; b: Point; wayIds: number[]; tags: Tags };
 type StationOut = { id: string; osmId: number; name: string; nameSr?: string; nameSrLatn?: string; uicRef?: string; lat: number; lng: number; rank: number; snapDistanceM?: number };
 type GraphNode = { id: string; lat: number; lng: number; stationId?: string };
-type GraphEdge = { id: string; from: string; to: string; lengthM: number; wayIds: number[]; major: boolean; lod: { overview: [number, number][]; medium: [number, number][]; detailed: [number, number][] } };
+type GraphEdge = {
+  id: string;
+  from: string;
+  to: string;
+  lengthM: number;
+  wayIds: number[];
+  major: boolean;
+  lod: { overview: [number, number][]; medium: [number, number][]; detailed: [number, number][] };
+};
 
 const root = resolve(import.meta.dirname, '..');
 const rawDir = resolve(root, 'data/raw');
-const endpoints = process.env.OVERPASS_URL
-  ? [process.env.OVERPASS_URL]
-  : ['https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter'];
+const endpoints = process.env.OVERPASS_URL ? [process.env.OVERPASS_URL] : ['https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter'];
 const refresh = process.argv.includes('--refresh');
 const wait = (ms: number) => new Promise<void>((resolveWait) => setTimeout(resolveWait, ms));
 
@@ -30,7 +36,9 @@ async function loadQuery(file: string, query: string): Promise<OsmResponse> {
     try {
       const cached = JSON.parse(await readFile(target, 'utf8')) as OsmResponse;
       if (cached.elements.length > 0) return cached;
-    } catch { /* fetch the missing snapshot */ }
+    } catch {
+      /* fetch the missing snapshot */
+    }
   }
   let lastError: unknown;
   for (const [attempt, apiEndpoint] of endpoints.entries()) {
@@ -55,7 +63,7 @@ async function loadQuery(file: string, query: string): Promise<OsmResponse> {
   throw new Error(`Unable to fetch ${file}: ${String(lastError)}`);
 }
 
-const radians = (value: number) => value * Math.PI / 180;
+const radians = (value: number) => (value * Math.PI) / 180;
 function distanceM(a: Point, b: Point): number {
   const lat = radians((a.lat + b.lat) / 2);
   const x = radians(b.lon - a.lon) * Math.cos(lat);
@@ -83,13 +91,17 @@ function simplify(points: Point[], toleranceM: number): Point[] {
   if (points.length <= 2) return points;
   let maxDistance = 0;
   let maxIndex = 0;
-  const start = points[0]; const end = points[points.length - 1];
+  const start = points[0];
+  const end = points[points.length - 1];
   if (!start || !end) return points;
   for (let i = 1; i < points.length - 1; i += 1) {
     const point = points[i];
     if (!point) continue;
     const d = pointLineDistance(point, start, end);
-    if (d > maxDistance) { maxDistance = d; maxIndex = i; }
+    if (d > maxDistance) {
+      maxDistance = d;
+      maxIndex = i;
+    }
   }
   if (maxDistance <= toleranceM) return [start, end];
   const left = simplify(points.slice(0, maxIndex + 1), toleranceM);
@@ -104,8 +116,72 @@ function nameOf(tags: Tags): string | undefined {
 }
 function transliterate(value: string): string {
   return value
-    .replace(/Љ/g, 'Lj').replace(/љ/g, 'lj').replace(/Њ/g, 'Nj').replace(/њ/g, 'nj').replace(/Џ/g, 'Dž').replace(/џ/g, 'dž')
-    .replace(/[А-Яа-яЂђЈјЋћЏџЉљЊњ]/g, (letter) => ({ А: 'A', а: 'a', Б: 'B', б: 'b', В: 'V', в: 'v', Г: 'G', г: 'g', Д: 'D', д: 'd', Ђ: 'Đ', ђ: 'đ', Е: 'E', е: 'e', Ж: 'Ž', ж: 'ž', З: 'Z', з: 'z', И: 'I', и: 'i', Ј: 'J', ј: 'j', К: 'K', к: 'k', Л: 'L', л: 'l', М: 'M', м: 'm', Н: 'N', н: 'n', О: 'O', о: 'o', П: 'P', п: 'p', Р: 'R', р: 'r', С: 'S', с: 's', Т: 'T', т: 't', Ћ: 'Ć', ћ: 'ć', У: 'U', у: 'u', Ф: 'F', ф: 'f', Х: 'H', х: 'h', Ц: 'C', ц: 'c', Ч: 'Č', ч: 'č', Ш: 'Š', ш: 'š' })[letter] ?? letter);
+    .replace(/Љ/g, 'Lj')
+    .replace(/љ/g, 'lj')
+    .replace(/Њ/g, 'Nj')
+    .replace(/њ/g, 'nj')
+    .replace(/Џ/g, 'Dž')
+    .replace(/џ/g, 'dž')
+    .replace(
+      /[А-Яа-яЂђЈјЋћЏџЉљЊњ]/g,
+      (letter) =>
+        ({
+          А: 'A',
+          а: 'a',
+          Б: 'B',
+          б: 'b',
+          В: 'V',
+          в: 'v',
+          Г: 'G',
+          г: 'g',
+          Д: 'D',
+          д: 'd',
+          Ђ: 'Đ',
+          ђ: 'đ',
+          Е: 'E',
+          е: 'e',
+          Ж: 'Ž',
+          ж: 'ž',
+          З: 'Z',
+          з: 'z',
+          И: 'I',
+          и: 'i',
+          Ј: 'J',
+          ј: 'j',
+          К: 'K',
+          к: 'k',
+          Л: 'L',
+          л: 'l',
+          М: 'M',
+          м: 'm',
+          Н: 'N',
+          н: 'n',
+          О: 'O',
+          о: 'o',
+          П: 'P',
+          п: 'p',
+          Р: 'R',
+          р: 'r',
+          С: 'S',
+          с: 's',
+          Т: 'T',
+          т: 't',
+          Ћ: 'Ć',
+          ћ: 'ć',
+          У: 'U',
+          у: 'u',
+          Ф: 'F',
+          ф: 'f',
+          Х: 'H',
+          х: 'h',
+          Ц: 'C',
+          ц: 'c',
+          Ч: 'Č',
+          ч: 'č',
+          Ш: 'Š',
+          ш: 'š',
+        })[letter] ?? letter,
+    );
 }
 function stationRank(tags: Tags): number {
   if (tags.uic_ref || tags.railway === 'station') return tags.public_transport === 'station' ? 1 : 2;
@@ -126,11 +202,17 @@ await wait(5_000);
 let fallback: OsmResponse = { elements: [] };
 let fallbackQueryError: string | null = null;
 if (process.argv.includes('--fetch-fallback')) {
-  try { fallback = await loadQuery('rail-fallback.json', fallbackQuery); }
-  catch (error) { fallbackQueryError = String(error); }
+  try {
+    fallback = await loadQuery('rail-fallback.json', fallbackQuery);
+  } catch (error) {
+    fallbackQueryError = String(error);
+  }
 } else {
-  try { fallback = JSON.parse(await readFile(resolve(rawDir, 'rail-fallback.json'), 'utf8')) as OsmResponse; }
-  catch { fallbackQueryError = 'Not fetched yet. Run npm run build:map-data -- --fetch-fallback to compare unclassified railways.'; }
+  try {
+    fallback = JSON.parse(await readFile(resolve(rawDir, 'rail-fallback.json'), 'utf8')) as OsmResponse;
+  } catch {
+    fallbackQueryError = 'Not fetched yet. Run npm run build:map-data -- --fetch-fallback to compare unclassified railways.';
+  }
 }
 const routeWays = routes.elements.filter((item): item is OsmWay => item.type === 'way');
 const fallbackWays = fallback.elements.filter((item): item is OsmWay => item.type === 'way');
@@ -148,9 +230,11 @@ const includedWays = [...uniqueWays.values()].filter((way) => allowedWay(way, re
 const segments = new Map<string, RawEdge>();
 for (const way of includedWays) {
   for (let i = 0; i < way.nodes.length - 1; i += 1) {
-    const aid = way.nodes[i]; const bid = way.nodes[i + 1];
+    const aid = way.nodes[i];
+    const bid = way.nodes[i + 1];
     if (aid === undefined || bid === undefined) continue;
-    const a = nodes.get(aid); const b = nodes.get(bid);
+    const a = nodes.get(aid);
+    const b = nodes.get(bid);
     if (!a || !b || distanceM(a, b) > 5_000) continue;
     const key = aid < bid ? `${aid}:${bid}` : `${bid}:${aid}`;
     const prior = segments.get(key);
@@ -177,10 +261,15 @@ for (const item of stationElements) {
   const stationId = `osm-${item.id}`;
   const rank = stationRank(tags);
   const station: StationOut = {
-    id: stationId, osmId: item.id, name,
+    id: stationId,
+    osmId: item.id,
+    name,
     ...((tags['name:sr'] ?? (/[А-Яа-яЂђЈјЋћЏџЉљЊњ]/.test(sourceName) ? sourceName : undefined)) ? { nameSr: tags['name:sr'] ?? sourceName } : {}),
-    nameSrLatn: tags['name:sr-Latn'] ?? name, ...(tags.uic_ref ? { uicRef: tags.uic_ref } : {}),
-    lat: Number(item.lat.toFixed(5)), lng: Number(item.lon.toFixed(5)), rank,
+    nameSrLatn: tags['name:sr-Latn'] ?? name,
+    ...(tags.uic_ref ? { uicRef: tags.uic_ref } : {}),
+    lat: Number(item.lat.toFixed(5)),
+    lng: Number(item.lon.toFixed(5)),
+    rank,
   };
   if (!closest || closest.distance > 150) {
     unmatched.push({ osmId: item.id, name, distanceM: closest ? Math.round(closest.distance) : -1 });
@@ -201,7 +290,8 @@ for (const [edgeKey, edge] of segments) {
   const cuts = (edgeCuts.get(edgeKey) ?? []).sort((x, y) => x.t - y.t);
   const points = [edge.a, ...cuts.filter((cut) => cut.t > 0.00001 && cut.t < 0.99999).map((cut) => cut.point), edge.b];
   for (let i = 0; i < points.length - 1; i += 1) {
-    const a = points[i]; const b = points[i + 1];
+    const a = points[i];
+    const b = points[i + 1];
     if (a && b && a.id !== b.id) graphSegments.push({ ...edge, a, b });
   }
 }
@@ -236,17 +326,30 @@ for (const start of critical) {
       const next = edge.a.id === current ? edge.b : edge.a;
       path.push(next);
       if (critical.has(next.id)) {
-        const from = start; const to = next.id;
+        const from = start;
+        const to = next.id;
         const lengthM = path.slice(1).reduce((sum, point, index) => sum + distanceM(path[index]!, point), 0);
         const id = `${from}>${to}:${graphEdges.length}`;
-        graphEdges.push({ id, from, to, lengthM: Math.round(lengthM), wayIds: [...wayIds], major, lod: {
-          overview: simplify(path, 100).map(rounded), medium: simplify(path, 30).map(rounded), detailed: simplify(path, 5).map(rounded),
-        } });
+        graphEdges.push({
+          id,
+          from,
+          to,
+          lengthM: Math.round(lengthM),
+          wayIds: [...wayIds],
+          major,
+          lod: {
+            overview: simplify(path, 100).map(rounded),
+            medium: simplify(path, 30).map(rounded),
+            detailed: simplify(path, 5).map(rounded),
+          },
+        });
         break;
       }
       const nextLink = (adjacency.get(next.id) ?? []).find((candidate) => candidate.next.id !== current && candidate.edge !== edge);
       if (!nextLink) break;
-      previous = current; current = next.id; edge = nextLink.edge;
+      previous = current;
+      current = next.id;
+      edge = nextLink.edge;
       if (previous === current) break;
     }
   }
@@ -255,8 +358,18 @@ const graph = { source: 'OpenStreetMap', generatedAt: new Date().toISOString(), 
 const stationFile = { source: 'OpenStreetMap', generatedAt: new Date().toISOString(), stations: stationOut };
 const timetable = JSON.parse(await readFile(resolve(root, 'src/bgvoz-2026-2027-timetable.json'), 'utf8')) as { runs: Array<{ stops: Array<{ stationId: string }> }> };
 const appData = await readFile(resolve(root, 'src/data.ts'), 'utf8');
-const appStations = [...appData.matchAll(/\{ id: '([^']+)', name: '([^']+)', lat: ([0-9.]+), lng: ([0-9.]+)/g)].map((match) => ({ id: match[1] ?? '', name: match[2] ?? '', lat: Number(match[3]), lng: Number(match[4]) }));
-const normalizeName = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'dj').toLocaleLowerCase('sr-Latn');
+const appStations = [...appData.matchAll(/\{ id: '([^']+)', name: '([^']+)', lat: ([0-9.]+), lng: ([0-9.]+)/g)].map((match) => ({
+  id: match[1] ?? '',
+  name: match[2] ?? '',
+  lat: Number(match[3]),
+  lng: Number(match[4]),
+}));
+const normalizeName = (value: string) =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'dj')
+    .toLocaleLowerCase('sr-Latn');
 const stationOverrides = JSON.parse(await readFile(resolve(root, 'data/station-overrides.json'), 'utf8')) as Record<string, number>;
 const stationsByOsmId = new Map(stationOut.map((station) => [station.osmId, station]));
 const stationByNormalizedName = new Map<string, StationOut>();
@@ -269,19 +382,25 @@ const cityRouteMatch = /export const BG_VOZ_ROUTES: string\[\]\[\] = \[([\s\S]*?
 const allServiceStations = cityRouteMatch?.[1]?.match(/'([^']+)'/g)?.map((value) => value.slice(1, -1)) ?? [];
 const scheduleStationIds = [...new Set(timetable.runs.flatMap((run) => run.stops.map((stop) => stop.stationId)))];
 const userRouteStationIds = [...new Set(allServiceStations)];
-const scheduleMapping = Object.fromEntries(scheduleStationIds.flatMap((id) => {
-  const appStation = appStations.find((station) => station.id === id);
-  if (!appStation) return [];
-  const override = stationOverrides[id] ? stationsByOsmId.get(stationOverrides[id]) : undefined;
-  const match = override ?? stationByNormalizedName.get(normalizeName(appStation.name));
-  return match ? [[id, match.id]] : [];
-}));
+const scheduleMapping = Object.fromEntries(
+  scheduleStationIds.flatMap((id) => {
+    const appStation = appStations.find((station) => station.id === id);
+    if (!appStation) return [];
+    const override = stationOverrides[id] ? stationsByOsmId.get(stationOverrides[id]) : undefined;
+    const match = override ?? stationByNormalizedName.get(normalizeName(appStation.name));
+    return match ? [[id, match.id]] : [];
+  }),
+);
 const unmatchedScheduleStations = scheduleStationIds.filter((id) => !(id in scheduleMapping));
-const unmatchedUserRouteStations = userRouteStationIds.filter((id) => !(id in scheduleMapping) && !stationByNormalizedName.has(normalizeName(appStations.find((station) => station.id === id)?.name ?? '')));
+const unmatchedUserRouteStations = userRouteStationIds.filter(
+  (id) => !(id in scheduleMapping) && !stationByNormalizedName.has(normalizeName(appStations.find((station) => station.id === id)?.name ?? '')),
+);
 const unmatchedStationDetails = unmatchedScheduleStations.map((id) => {
   const appStation = appStations.find((station) => station.id === id);
   if (!appStation) return { id, name: 'No existing station record' };
-  const nearest = stationOut.map((station) => ({ station, distance: distanceM({ id, lat: appStation.lat, lon: appStation.lng }, { id: station.id, lat: station.lat, lon: station.lng }) })).sort((a, b) => a.distance - b.distance)[0];
+  const nearest = stationOut
+    .map((station) => ({ station, distance: distanceM({ id, lat: appStation.lat, lon: appStation.lng }, { id: station.id, lat: station.lat, lon: station.lng }) }))
+    .sort((a, b) => a.distance - b.distance)[0];
   return { id, name: appStation.name, nearestCandidate: nearest?.station.name ?? null, nearestOsmId: nearest?.station.osmId ?? null, distanceM: nearest ? Math.round(nearest.distance) : null };
 });
 const geojson = {
@@ -291,18 +410,25 @@ const geojson = {
     ...stationOut.map((station) => ({ type: 'Feature', properties: { id: station.id, name: station.name, rank: station.rank }, geometry: { type: 'Point', coordinates: [station.lng, station.lat] } })),
   ],
 };
-const fallbackUnverified = fallbackWays.filter((way) => !relationWayIds.has(way.id) && !manualIncludes.has(way.id) && !exclusions.has(way.id) && !['industrial', 'military'].includes(way.tags.usage ?? '') && !way.tags.service).map((way) => way.id);
+const fallbackUnverified = fallbackWays
+  .filter((way) => !relationWayIds.has(way.id) && !manualIncludes.has(way.id) && !exclusions.has(way.id) && !['industrial', 'military'].includes(way.tags.usage ?? '') && !way.tags.service)
+  .map((way) => way.id);
 const components: string[][] = [];
 const connected = new Set<string>();
 for (const start of adjacency.keys()) {
   if (connected.has(start)) continue;
   const component: string[] = [];
-  const queue = [start]; connected.add(start);
+  const queue = [start];
+  connected.add(start);
   while (queue.length) {
-    const current = queue.pop(); if (!current) continue;
+    const current = queue.pop();
+    if (!current) continue;
     component.push(current);
     for (const edge of adjacency.get(current) ?? []) {
-      if (!connected.has(edge.next.id)) { connected.add(edge.next.id); queue.push(edge.next.id); }
+      if (!connected.has(edge.next.id)) {
+        connected.add(edge.next.id);
+        queue.push(edge.next.id);
+      }
     }
   }
   components.push(component);
@@ -313,23 +439,61 @@ for (const edge of graphEdges) {
   graphAdjacency.set(edge.to, [...(graphAdjacency.get(edge.to) ?? []), edge.from]);
 }
 function isConnected(start: string, target: string): boolean {
-  const queue = [start]; const visited = new Set(queue);
+  const queue = [start];
+  const visited = new Set(queue);
   while (queue.length > 0) {
     const current = queue.pop();
     if (!current) continue;
     if (current === target) return true;
-    for (const next of graphAdjacency.get(current) ?? []) if (!visited.has(next)) { visited.add(next); queue.push(next); }
+    for (const next of graphAdjacency.get(current) ?? [])
+      if (!visited.has(next)) {
+        visited.add(next);
+        queue.push(next);
+      }
   }
   return false;
 }
-const failedScheduleLegs = [...new Set(timetable.runs.flatMap((run) => run.stops.slice(1).flatMap((stop, index) => {
-  const previousStop = run.stops[index];
-  const from = previousStop ? scheduleMapping[previousStop.stationId] : undefined;
-  const to = scheduleMapping[stop.stationId];
-  return from && to && !isConnected(from, to) ? [`${previousStop?.stationId}>${stop.stationId}`] : [];
-})))];
-const componentStations = components.map((component) => ({ size: component.length, stations: component.flatMap((id) => stationOut.filter((station) => station.id === id).map((station) => station.name)) })).sort((a, b) => b.size - a.size);
-const report = { generatedAt: new Date().toISOString(), osmTimestamp: routes.osm3s?.timestamp_osm_base ?? null, stationOsmTimestamp: stationsResponse.osm3s?.timestamp_osm_base ?? null, routeRelationWays: routeWays.length, fallbackWays: fallbackWays.length, fallbackQueryError, includedWays: includedWays.length, graphNodes: graph.nodes.length, graphEdges: graph.edges.length, connectedComponents: components.length, componentSizes: components.map((component) => component.length).sort((a, b) => b - a), componentStations, stations: stationOut.length, unattachedStations: unmatched, scheduleStations: scheduleStationIds.length, unmatchedScheduleStations, unmatchedStationDetails, scheduleStationMapping: scheduleMapping, userRouteStations: userRouteStationIds.length, unmatchedUserRouteStations, failedScheduleLegs, fallbackUnverifiedWayIds: fallbackUnverified, graphBytes: Buffer.byteLength(JSON.stringify(graph)), geojsonBytes: Buffer.byteLength(JSON.stringify(geojson)) };
+const failedScheduleLegs = [
+  ...new Set(
+    timetable.runs.flatMap((run) =>
+      run.stops.slice(1).flatMap((stop, index) => {
+        const previousStop = run.stops[index];
+        const from = previousStop ? scheduleMapping[previousStop.stationId] : undefined;
+        const to = scheduleMapping[stop.stationId];
+        return from && to && !isConnected(from, to) ? [`${previousStop?.stationId}>${stop.stationId}`] : [];
+      }),
+    ),
+  ),
+];
+const componentStations = components
+  .map((component) => ({ size: component.length, stations: component.flatMap((id) => stationOut.filter((station) => station.id === id).map((station) => station.name)) }))
+  .sort((a, b) => b.size - a.size);
+const report = {
+  generatedAt: new Date().toISOString(),
+  osmTimestamp: routes.osm3s?.timestamp_osm_base ?? null,
+  stationOsmTimestamp: stationsResponse.osm3s?.timestamp_osm_base ?? null,
+  routeRelationWays: routeWays.length,
+  fallbackWays: fallbackWays.length,
+  fallbackQueryError,
+  includedWays: includedWays.length,
+  graphNodes: graph.nodes.length,
+  graphEdges: graph.edges.length,
+  connectedComponents: components.length,
+  componentSizes: components.map((component) => component.length).sort((a, b) => b - a),
+  componentStations,
+  stations: stationOut.length,
+  unattachedStations: unmatched,
+  scheduleStations: scheduleStationIds.length,
+  unmatchedScheduleStations,
+  unmatchedStationDetails,
+  scheduleStationMapping: scheduleMapping,
+  userRouteStations: userRouteStationIds.length,
+  unmatchedUserRouteStations,
+  failedScheduleLegs,
+  fallbackUnverifiedWayIds: fallbackUnverified,
+  graphBytes: Buffer.byteLength(JSON.stringify(graph)),
+  geojsonBytes: Buffer.byteLength(JSON.stringify(geojson)),
+};
 if (process.argv.includes('--strict-schedule-map') && unmatchedScheduleStations.length > 0) throw new Error(`Schedule stations have no map match: ${unmatchedScheduleStations.join(', ')}`);
 await mkdir(resolve(root, 'data'), { recursive: true });
 await writeFile(resolve(root, 'data/graph.json'), `${JSON.stringify(graph)}\n`);
@@ -337,4 +501,26 @@ await writeFile(resolve(root, 'data/stations.json'), `${JSON.stringify(stationFi
 await writeFile(resolve(root, 'data/railways.geojson'), `${JSON.stringify(geojson)}\n`);
 await writeFile(resolve(root, 'data/schedule-station-map.json'), `${JSON.stringify(scheduleMapping, null, 2)}\n`);
 await writeFile(resolve(root, 'data/map-report.json'), `${JSON.stringify(report, null, 2)}\n`);
-console.log(JSON.stringify({ generatedAt: report.generatedAt, osmTimestamp: report.osmTimestamp, routeWays: report.routeRelationWays, includedWays: report.includedWays, fallbackWays: report.fallbackWays, unverifiedFallbackWayCount: report.fallbackUnverifiedWayIds.length, graphNodes: report.graphNodes, graphEdges: report.graphEdges, connectedComponents: report.connectedComponents, stationCount: report.stations, unmatchedScheduleStations: report.unmatchedScheduleStations, unmatchedUserRouteStations: report.unmatchedUserRouteStations, failedScheduleLegs: report.failedScheduleLegs, unattachedStationCount: report.unattachedStations.length, dataBytes: report.graphBytes + Buffer.byteLength(JSON.stringify(stationFile)) }, null, 2));
+console.log(
+  JSON.stringify(
+    {
+      generatedAt: report.generatedAt,
+      osmTimestamp: report.osmTimestamp,
+      routeWays: report.routeRelationWays,
+      includedWays: report.includedWays,
+      fallbackWays: report.fallbackWays,
+      unverifiedFallbackWayCount: report.fallbackUnverifiedWayIds.length,
+      graphNodes: report.graphNodes,
+      graphEdges: report.graphEdges,
+      connectedComponents: report.connectedComponents,
+      stationCount: report.stations,
+      unmatchedScheduleStations: report.unmatchedScheduleStations,
+      unmatchedUserRouteStations: report.unmatchedUserRouteStations,
+      failedScheduleLegs: report.failedScheduleLegs,
+      unattachedStationCount: report.unattachedStations.length,
+      dataBytes: report.graphBytes + Buffer.byteLength(JSON.stringify(stationFile)),
+    },
+    null,
+    2,
+  ),
+);

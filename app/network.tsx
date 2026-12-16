@@ -43,22 +43,19 @@ const labelLines = (name: string): string[] => {
   return [words.slice(0, splitAt).join(' '), words.slice(splitAt).join(' ')];
 };
 
-function MapLabel({ x, y, lines, anchor, fill, halo }: {
-  x: number;
-  y: number;
-  lines: string[];
-  anchor: 'start' | 'middle' | 'end';
-  fill: string;
-  halo: string;
-}) {
+function MapLabel({ x, y, lines, anchor, fill, halo }: { x: number; y: number; lines: string[]; anchor: 'start' | 'middle' | 'end'; fill: string; halo: string }) {
   return (
     <G>
       {lines.map((line, index) => {
         const lineY = y + index * 13;
         return (
           <G key={`${line}-${index}`}>
-            <SvgText x={x} y={lineY} fill={halo} stroke={halo} strokeWidth={3} strokeLinejoin="round" fontSize={11.5} fontWeight="600" textAnchor={anchor}>{line}</SvgText>
-            <SvgText x={x} y={lineY} fill={fill} fontSize={11.5} fontWeight="600" textAnchor={anchor}>{line}</SvgText>
+            <SvgText x={x} y={lineY} fill={halo} stroke={halo} strokeWidth={3} strokeLinejoin="round" fontSize={11.5} fontWeight="600" textAnchor={anchor}>
+              {line}
+            </SvgText>
+            <SvgText x={x} y={lineY} fill={fill} fontSize={11.5} fontWeight="600" textAnchor={anchor}>
+              {line}
+            </SvgText>
           </G>
         );
       })}
@@ -77,10 +74,14 @@ export default function NetworkMap() {
   const mapWidth = Math.min(width - 44, 520);
   const mapHeight = (mapWidth * NETWORK_HEIGHT) / NETWORK_WIDTH;
 
-  const stations = useMemo(() => NETWORK_STATIONS.map((station) => {
-    const name = stationName(stationById(station.id), i18n.language);
-    return { ...station, name, lines: labelLines(name), routes: stationRoutes(station.id) };
-  }), [i18n.language]);
+  const stations = useMemo(
+    () =>
+      NETWORK_STATIONS.map((station) => {
+        const name = stationName(stationById(station.id), i18n.language);
+        return { ...station, name, lines: labelLines(name), routes: stationRoutes(station.id) };
+      }),
+    [i18n.language],
+  );
   const infoRows: InfoRow[] = [
     { text: t('networkHint'), tone: 'muted' },
     { text: t('timetableValidity', { version: timetable.version, from: timetable.validFrom, to: timetable.validTo }), tone: 'muted' },
@@ -110,7 +111,9 @@ export default function NetworkMap() {
                 if (!from || !to) return null;
                 return <Line key={`rail-${link.from}-${link.to}`} x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={colors.divider} strokeWidth={RAIL_WIDTH} strokeLinecap="round" />;
               })}
-              {BG_VOZ_ROUTE_LIST.map((route) => <Path key={`route-${route.id}`} d={routePath(route.id)} fill="none" stroke={routeColor(route, colors)} strokeWidth={LANE_WIDTH} strokeLinecap="round" strokeLinejoin="round" />)}
+              {BG_VOZ_ROUTE_LIST.map((route) => (
+                <Path key={`route-${route.id}`} d={routePath(route.id)} fill="none" stroke={routeColor(route, colors)} strokeWidth={LANE_WIDTH} strokeLinecap="round" strokeLinejoin="round" />
+              ))}
               {stations.map((station) => {
                 if (!station.routes.length) return null;
                 if (isInterchange(station.id)) {
@@ -125,7 +128,15 @@ export default function NetworkMap() {
                 );
               })}
               {stations.map((station) => (
-                <MapLabel key={`label-${station.id}`} x={station.x + station.label.dx} y={station.y + station.label.dy} lines={station.lines} anchor={station.label.anchor} fill={station.routes.length ? colors.ink : colors.muted} halo={colors.surface} />
+                <MapLabel
+                  key={`label-${station.id}`}
+                  x={station.x + station.label.dx}
+                  y={station.y + station.label.dy}
+                  lines={station.lines}
+                  anchor={station.label.anchor}
+                  fill={station.routes.length ? colors.ink : colors.muted}
+                  halo={colors.surface}
+                />
               ))}
             </Svg>
           </View>
@@ -136,14 +147,15 @@ export default function NetworkMap() {
               const color = routeColor(route, colors);
               return (
                 <View key={route.id} style={s.legendRow}>
-                  <View style={[s.routeCode, { borderColor: color }]}><Text style={[s.routeCodeText, { color }]}>{route.code}</Text></View>
+                  <View style={[s.routeCode, { borderColor: color }]}>
+                    <Text style={[s.routeCodeText, { color }]}>{route.code}</Text>
+                  </View>
                   <View style={[s.legendLine, { backgroundColor: color }]} />
                   <Text style={[s.legendText, { color: colors.ink, fontSize: fontSize(13, largeText) }]}>{routeLabel(route, i18n.language)}</Text>
                 </View>
               );
             })}
           </View>
-
         </ScrollView>
       </SafeAreaView>
     </ScreenMotion>

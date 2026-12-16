@@ -32,8 +32,13 @@ export default function Root() {
   const dark = settings.theme === 'dark' || (settings.theme === 'system' && scheme === 'dark');
   const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, SpaceGrotesk_500Medium, SpaceGrotesk_700Bold });
   useLiveSync();
-  useEffect(() => { void setNotificationHandler(); }, []);
-  useEffect(() => { const languages = { 'sr-Latn': 'sr-Latn', 'sr-Cyrl': 'sr-Cyrl', en: 'en', ru: 'ru' } as const; void import('../src/i18n').then(({ default: i18n }) => i18n.changeLanguage(languages[settings.language])); }, [settings.language]);
+  useEffect(() => {
+    void setNotificationHandler();
+  }, []);
+  useEffect(() => {
+    const languages = { 'sr-Latn': 'sr-Latn', 'sr-Cyrl': 'sr-Cyrl', en: 'en', ru: 'ru' } as const;
+    void import('../src/i18n').then(({ default: i18n }) => i18n.changeLanguage(languages[settings.language]));
+  }, [settings.language]);
   useEffect(() => {
     let active = true;
     const initialise = async () => {
@@ -61,7 +66,10 @@ export default function Root() {
         }
       });
     });
-    return () => { active = false; subscription.remove(); };
+    return () => {
+      active = false;
+      subscription.remove();
+    };
   }, []);
   useEffect(() => {
     if (!hasServer()) return;
@@ -78,21 +86,37 @@ export default function Root() {
     const preferredTrip = [...candidates].sort((a, b) => Math.abs(a.depart - routeTarget) - Math.abs(b.depart - routeTarget))[0];
     const myRouteNumbers = preferredTrip && Math.abs(preferredTrip.depart - routeTarget) <= 60 ? [preferredTrip.number] : [];
     void registerPushDevice({ myRoute, trackedNumbers: [...new Set([...trackedNumbers, ...myRouteNumbers])], watchedNumbers, watchedTrips, myRouteNumbers, quietHours }, settings.notifications);
-  }, [settings.notifications, trackedIds.join(','), watchedIds.join(','), myRoute?.from, myRoute?.to, myRoute?.departureTime, myRoute?.enabled, myRoute?.warnMinutes, myRoute?.walkMinutes, quietHours.enabled, quietHours.startHour, quietHours.endHour]);
+  }, [
+    settings.notifications,
+    trackedIds.join(','),
+    watchedIds.join(','),
+    myRoute?.from,
+    myRoute?.to,
+    myRoute?.departureTime,
+    myRoute?.enabled,
+    myRoute?.warnMinutes,
+    myRoute?.walkMinutes,
+    quietHours.enabled,
+    quietHours.startHour,
+    quietHours.endHour,
+  ]);
   useEffect(() => {
     let mounted = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => { if (mounted) setReduceMotion(enabled); });
+    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (mounted) setReduceMotion(enabled);
+    });
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => { mounted = false; subscription.remove(); };
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
   }, []);
-  return (
-    fontsLoaded ?
+  return fontsLoaded ? (
     <PersistQueryClientProvider client={queryClient} persistOptions={{ persister, maxAge: 24 * 60 * 60 * 1000 }}>
       <ColorsProvider value={dark ? darkColors : lightColors}>
         <StatusBar style={dark ? 'light' : 'dark'} />
         <Stack screenOptions={{ headerShown: false, animation: reduceMotion === false ? 'fade_from_bottom' : 'none', animationDuration: 220 }} />
       </ColorsProvider>
     </PersistQueryClientProvider>
-    : null
-  );
+  ) : null;
 }

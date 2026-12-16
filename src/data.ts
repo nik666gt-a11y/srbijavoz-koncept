@@ -27,11 +27,22 @@ export type OfficialTripRef = {
   serviceDate: string;
 };
 export type Trip = {
-  id: string; number: number; type: TrainType; from: Station; to: Station;
-  depart: number; arrive: number; duration: number;
+  id: string;
+  number: number;
+  type: TrainType;
+  from: Station;
+  to: Station;
+  depart: number;
+  arrive: number;
+  duration: number;
   /** Official bundle group, e.g. "batajnica-ovca" or "ovca-resnik". */
   group?: string;
-  status: Status; delay: number; platform?: number; dayOffset: number; stops: Stop[]; publishedSchedule?: boolean;
+  status: Status;
+  delay: number;
+  platform?: number;
+  dayOffset: number;
+  stops: Stop[];
+  publishedSchedule?: boolean;
   /** False for station-board rows where only the selected-station time is published. */
   arrivalKnown?: boolean;
   officialNote?: string;
@@ -42,7 +53,7 @@ export type TripFilters = { types: TrainType[]; statuses: Status[]; sort: 'time'
 export function filterTrips(trips: Trip[], filters: TripFilters): Trip[] {
   return trips
     .filter((trip) => (!filters.types.length || filters.types.includes(trip.type)) && (!filters.statuses.length || filters.statuses.includes(trip.status)))
-    .sort((a, b) => filters.sort === 'duration' ? a.duration - b.duration : a.depart - b.depart);
+    .sort((a, b) => (filters.sort === 'duration' ? a.duration - b.duration : a.depart - b.depart));
 }
 
 export const STATIONS: Station[] = [
@@ -117,7 +128,28 @@ export const STATIONS: Station[] = [
 export const BG_VOZ_ROUTES: string[][] = [
   ['batajnica', 'kamendin', 'zemunpolje', 'altina', 'zemun', 'tosinbunar', 'beograd', 'karadjordjevpark', 'vukovspomenik', 'pancevackimost', 'krnjacamost', 'krnjaca', 'sebes', 'ovca'],
   ['ovca', 'sebes', 'krnjaca', 'krnjacamost', 'pancevackimost', 'vukovspomenik', 'karadjordjevpark', 'beograd', 'rakovica', 'knezevac', 'kijevo', 'resnik'],
-  ['lazarevac', 'vreoci', 'stepojevac', 'leskovackolubarski', 'velikiborak', 'barajevocentar', 'barajevo', 'belareka', 'resnik', 'kijevo', 'knezevac', 'rakovica', 'beograd', 'karadjordjevpark', 'vukovspomenik', 'pancevackimost', 'krnjacamost', 'krnjaca', 'sebes', 'ovca'],
+  [
+    'lazarevac',
+    'vreoci',
+    'stepojevac',
+    'leskovackolubarski',
+    'velikiborak',
+    'barajevocentar',
+    'barajevo',
+    'belareka',
+    'resnik',
+    'kijevo',
+    'knezevac',
+    'rakovica',
+    'beograd',
+    'karadjordjevpark',
+    'vukovspomenik',
+    'pancevackimost',
+    'krnjacamost',
+    'krnjaca',
+    'sebes',
+    'ovca',
+  ],
   ['lazarevac', 'vreoci', 'stepojevac', 'leskovackolubarski', 'velikiborak', 'barajevocentar', 'barajevo', 'belareka', 'resnik', 'kijevo', 'knezevac', 'rakovica', 'beograd', 'tosinbunar', 'zemun'],
 ];
 
@@ -175,10 +207,12 @@ export function isTrustedOfficialTimetableSource(sourceUrl: string | undefined):
 }
 
 function matchesBundledTimetable(next: PublishedTimetable): boolean {
-  return next.validFrom === BUNDLED_TIMETABLE.validFrom
-    && next.validTo === BUNDLED_TIMETABLE.validTo
-    && JSON.stringify(next.noServiceDates) === JSON.stringify(BUNDLED_TIMETABLE.noServiceDates)
-    && JSON.stringify(next.runs) === JSON.stringify(BUNDLED_TIMETABLE.runs);
+  return (
+    next.validFrom === BUNDLED_TIMETABLE.validFrom &&
+    next.validTo === BUNDLED_TIMETABLE.validTo &&
+    JSON.stringify(next.noServiceDates) === JSON.stringify(BUNDLED_TIMETABLE.noServiceDates) &&
+    JSON.stringify(next.runs) === JSON.stringify(BUNDLED_TIMETABLE.runs)
+  );
 }
 
 let activePublishedTimetable: PublishedTimetable = BUNDLED_TIMETABLE;
@@ -202,10 +236,7 @@ function isDateKey(value: unknown): value is string {
  * cannot erase supported dates or shadow the separately bundled 2025/2026 archive.
  */
 export function isCompatiblePublishedTimetableReplacement(validFrom: string, validTo: string): boolean {
-  return isDateKey(validFrom)
-    && isDateKey(validTo)
-    && validFrom === activePublishedTimetable.validFrom
-    && validTo >= activePublishedTimetable.validTo;
+  return isDateKey(validFrom) && isDateKey(validTo) && validFrom === activePublishedTimetable.validFrom && validTo >= activePublishedTimetable.validTo;
 }
 
 function timetableForDate(serviceDate: string): PublishedTimetable | undefined {
@@ -217,7 +248,7 @@ function timetableForDate(serviceDate: string): PublishedTimetable | undefined {
 
 function timetableInfo(timetable: PublishedTimetable): PublishedTimetableInfo {
   const legacy = timetable === LEGACY_TIMETABLE;
-  const version = legacy ? LEGACY_TIMETABLE_VERSION : timetable.version ?? TIMETABLE_VERSION;
+  const version = legacy ? LEGACY_TIMETABLE_VERSION : (timetable.version ?? TIMETABLE_VERSION);
   return {
     version,
     validFrom: timetable.validFrom,
@@ -247,23 +278,27 @@ export function setPublishedTimetable(next: PublishedTimetable): boolean {
   if (!isDateKey(next.validFrom) || !isDateKey(next.validTo) || next.validFrom > next.validTo || !Array.isArray(next.runs) || !Array.isArray(next.noServiceDates)) return false;
   if (next.noServiceDates.some((date) => !isDateKey(date) || date < next.validFrom || date > next.validTo)) return false;
   const isBundledSchedule = matchesBundledTimetable(next);
-  const hasVersionedOfficialSource = typeof next.version === 'string'
-    && next.version.trim().length > 0
-    && isTrustedOfficialTimetableSource(next.sourceUrl);
+  const hasVersionedOfficialSource = typeof next.version === 'string' && next.version.trim().length > 0 && isTrustedOfficialTimetableSource(next.sourceUrl);
   if (!isBundledSchedule && !hasVersionedOfficialSource) return false;
   for (const run of next.runs) {
     if (!Number.isInteger(run.number) || run.number <= 0 || typeof run.group !== 'string' || !Array.isArray(run.stops) || run.stops.length < 2) return false;
     if (run.officialTrainId !== undefined && (typeof run.officialTrainId !== 'string' || !run.officialTrainId.trim())) return false;
     if (run.officialNote !== undefined && typeof run.officialNote !== 'string') return false;
-    if (run.weekdays !== undefined && (!Array.isArray(run.weekdays) || run.weekdays.some((day) => !Number.isInteger(day) || day < 0 || day > 6) || new Set(run.weekdays).size !== run.weekdays.length)) return false;
+    if (run.weekdays !== undefined && (!Array.isArray(run.weekdays) || run.weekdays.some((day) => !Number.isInteger(day) || day < 0 || day > 6) || new Set(run.weekdays).size !== run.weekdays.length))
+      return false;
     if (run.noServiceDates !== undefined && (!Array.isArray(run.noServiceDates) || run.noServiceDates.some((date) => !isDateKey(date) || date < next.validFrom || date > next.validTo))) return false;
-    if (run.additionalServiceDates !== undefined && (!Array.isArray(run.additionalServiceDates) || run.additionalServiceDates.some((date) => !isDateKey(date) || date < next.validFrom || date > next.validTo))) return false;
+    if (
+      run.additionalServiceDates !== undefined &&
+      (!Array.isArray(run.additionalServiceDates) || run.additionalServiceDates.some((date) => !isDateKey(date) || date < next.validFrom || date > next.validTo))
+    )
+      return false;
     let previousTime = -1;
     for (let index = 0; index < run.stops.length; index += 1) {
       const stop = run.stops[index];
       const nextStop = run.stops[index + 1];
       if (!stop || !STATIONS.some((station) => station.id === stop.stationId) || !Number.isFinite(stop.time) || stop.time < 0 || stop.time > 2880 || stop.time < previousTime) return false;
-      if (stop.departureTime !== undefined && (!Number.isFinite(stop.departureTime) || stop.departureTime < stop.time || stop.departureTime > 2880 || (nextStop && stop.departureTime > nextStop.time))) return false;
+      if (stop.departureTime !== undefined && (!Number.isFinite(stop.departureTime) || stop.departureTime < stop.time || stop.departureTime > 2880 || (nextStop && stop.departureTime > nextStop.time)))
+        return false;
       previousTime = stop.time;
     }
   }
@@ -277,10 +312,12 @@ export function setPublishedTimetable(next: PublishedTimetable): boolean {
 }
 export function isPublishedBgPath(fromId: string, toId: string): boolean {
   if (fromId === toId) return false;
-  return [activePublishedTimetable, LEGACY_TIMETABLE].some((timetable) => timetable.runs.some((run) => {
-    const fromIndex = run.stops.findIndex((stop) => stop.stationId === fromId);
-    return fromIndex >= 0 && run.stops.slice(fromIndex + 1).some((stop) => stop.stationId === toId);
-  }));
+  return [activePublishedTimetable, LEGACY_TIMETABLE].some((timetable) =>
+    timetable.runs.some((run) => {
+      const fromIndex = run.stops.findIndex((stop) => stop.stationId === fromId);
+      return fromIndex >= 0 && run.stops.slice(fromIndex + 1).some((stop) => stop.stationId === toId);
+    }),
+  );
 }
 export function isPublishedBgStation(stationId: string): boolean {
   return PUBLISHED_STATION_IDS.has(stationId) || LEGACY_PUBLISHED_STATION_IDS.has(stationId);
@@ -300,10 +337,16 @@ export function scheduledServiceHours(trainNumber: number, serviceDate?: string)
     const date = new Date(`${serviceDate}T12:00:00Z`);
     if (Number.isNaN(date.getTime()) || !isPublishedBgRunDay(run, date)) return [];
   }
-  return [...new Set(run.stops.map((stop) => {
-    const departure = stop.departureTime ?? stop.time;
-    return Number.isFinite(departure) ? Math.floor(departure / 60) : undefined;
-  }).filter((hour): hour is number => hour !== undefined))].sort((a, b) => a - b);
+  return [
+    ...new Set(
+      run.stops
+        .map((stop) => {
+          const departure = stop.departureTime ?? stop.time;
+          return Number.isFinite(departure) ? Math.floor(departure / 60) : undefined;
+        })
+        .filter((hour): hour is number => hour !== undefined),
+    ),
+  ].sort((a, b) => a - b);
 }
 
 export function isBgVozStation(stationId: string): boolean {
@@ -337,20 +380,89 @@ export const stationClosedNow = (station: Station, date = new Date()): boolean =
 export function stationName(station: Station, locale: string): string {
   if (!locale.startsWith('sr-Cyrl')) return station.name;
   return station.name
-    .replace(/Dž/g, 'Џ').replace(/dž/g, 'џ').replace(/Lj/g, 'Љ').replace(/lj/g, 'љ').replace(/Nj/g, 'Њ').replace(/nj/g, 'њ')
-    .replace(/[A-Za-zŠšČčĆćŽžĐđ]/g, (letter) => ({ A: 'А', a: 'а', B: 'Б', b: 'б', C: 'Ц', c: 'ц', Č: 'Ч', č: 'ч', Ć: 'Ћ', ć: 'ћ', D: 'Д', d: 'д', Đ: 'Ђ', đ: 'ђ', E: 'Е', e: 'е', F: 'Ф', f: 'ф', G: 'Г', g: 'г', H: 'Х', h: 'х', I: 'И', i: 'и', J: 'Ј', j: 'ј', K: 'К', k: 'к', L: 'Л', l: 'л', M: 'М', m: 'м', N: 'Н', n: 'н', O: 'О', o: 'о', P: 'П', p: 'п', R: 'Р', r: 'р', S: 'С', s: 'с', Š: 'Ш', š: 'ш', T: 'Т', t: 'т', U: 'У', u: 'у', V: 'В', v: 'в', Z: 'З', z: 'з', Ž: 'Ж', ž: 'ж' })[letter] ?? letter);
+    .replace(/Dž/g, 'Џ')
+    .replace(/dž/g, 'џ')
+    .replace(/Lj/g, 'Љ')
+    .replace(/lj/g, 'љ')
+    .replace(/Nj/g, 'Њ')
+    .replace(/nj/g, 'њ')
+    .replace(
+      /[A-Za-zŠšČčĆćŽžĐđ]/g,
+      (letter) =>
+        ({
+          A: 'А',
+          a: 'а',
+          B: 'Б',
+          b: 'б',
+          C: 'Ц',
+          c: 'ц',
+          Č: 'Ч',
+          č: 'ч',
+          Ć: 'Ћ',
+          ć: 'ћ',
+          D: 'Д',
+          d: 'д',
+          Đ: 'Ђ',
+          đ: 'ђ',
+          E: 'Е',
+          e: 'е',
+          F: 'Ф',
+          f: 'ф',
+          G: 'Г',
+          g: 'г',
+          H: 'Х',
+          h: 'х',
+          I: 'И',
+          i: 'и',
+          J: 'Ј',
+          j: 'ј',
+          K: 'К',
+          k: 'к',
+          L: 'Л',
+          l: 'л',
+          M: 'М',
+          m: 'м',
+          N: 'Н',
+          n: 'н',
+          O: 'О',
+          o: 'о',
+          P: 'П',
+          p: 'п',
+          R: 'Р',
+          r: 'р',
+          S: 'С',
+          s: 'с',
+          Š: 'Ш',
+          š: 'ш',
+          T: 'Т',
+          t: 'т',
+          U: 'У',
+          u: 'у',
+          V: 'В',
+          v: 'в',
+          Z: 'З',
+          z: 'з',
+          Ž: 'Ж',
+          ž: 'ж',
+        })[letter] ?? letter,
+    );
 }
 export function nearestStation(latitude: number, longitude: number): Station {
   const distance = (station: Station) => {
-    const radians = (degrees: number) => degrees * Math.PI / 180;
+    const radians = (degrees: number) => (degrees * Math.PI) / 180;
     const dLat = radians(station.lat - latitude);
     const dLng = radians(station.lng - longitude);
     const a = Math.sin(dLat / 2) ** 2 + Math.cos(radians(latitude)) * Math.cos(radians(station.lat)) * Math.sin(dLng / 2) ** 2;
     return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   };
-  return STATIONS.reduce((closest, station) => distance(station) < distance(closest) ? station : closest, STATIONS[0]);
+  return STATIONS.reduce((closest, station) => (distance(station) < distance(closest) ? station : closest), STATIONS[0]);
 }
-export const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'dj').toLowerCase();
+export const norm = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'dj')
+    .toLowerCase();
 export const fmt = (m: number) => {
   const x = ((m % 1440) + 1440) % 1440;
   return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
@@ -371,7 +483,8 @@ export function dayInfo(offset: number, locale = 'sr-Latn') {
 
 const km = (a: Station, b: Station) => {
   const rad = (d: number) => (d * Math.PI) / 180;
-  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const dLat = rad(b.lat - a.lat),
+    dLng = rad(b.lng - a.lng);
   const x = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
   return 12742 * Math.asin(Math.sqrt(x));
 };
@@ -404,25 +517,40 @@ function generatePublishedBgVoz(from: Station, to: Station, dayOffset: number, n
   if (!timetable || !isPublishedBgDateAllowed(timetable, new Date(`${serviceDate}T12:00:00`))) return [];
   const travelDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset);
   if (stationClosedNow(from, travelDate) || stationClosedNow(to, travelDate)) return [];
-  return timetable.runs.flatMap((run) => {
-    if (!isPublishedBgRunDay(run, travelDate)) return [];
-    const fromIndex = run.stops.findIndex((stop) => stop.stationId === from.id);
-    if (fromIndex < 0) return [];
-    const toIndex = run.stops.findIndex((stop, index) => index > fromIndex && stop.stationId === to.id);
-    if (toIndex < 0) return [];
-    const selectedStops = run.stops.slice(fromIndex, toIndex + 1);
-    if (selectedStops.some((stop) => stationClosedNow(stationById(stop.stationId), travelDate))) return [];
-    const departure = selectedStops[0]?.departureTime ?? selectedStops[0]?.time;
-    const arrival = selectedStops.at(-1)?.time;
-    if (departure === undefined || arrival === undefined || arrival <= departure) return [];
-    const stops = selectedStops.map((stop) => ({ station: stationById(stop.stationId), time: stop.time, ...(stop.departureTime !== undefined ? { departureTime: stop.departureTime } : {}) }));
-    return [{
-      id: `${from.id}~${to.id}~${dayOffset}~bg${run.number}`, number: run.number, type: 'BG:VOZ' as const,
-      from, to, depart: departure, arrive: arrival, duration: arrival - departure, group: run.group,
-      status: 'scheduled' as const, delay: 0, dayOffset, stops, publishedSchedule: true,
-      ...(run.officialNote ? { officialNote: run.officialNote } : {}),
-    }];
-  }).sort((a, b) => a.depart - b.depart || a.number - b.number);
+  return timetable.runs
+    .flatMap((run) => {
+      if (!isPublishedBgRunDay(run, travelDate)) return [];
+      const fromIndex = run.stops.findIndex((stop) => stop.stationId === from.id);
+      if (fromIndex < 0) return [];
+      const toIndex = run.stops.findIndex((stop, index) => index > fromIndex && stop.stationId === to.id);
+      if (toIndex < 0) return [];
+      const selectedStops = run.stops.slice(fromIndex, toIndex + 1);
+      if (selectedStops.some((stop) => stationClosedNow(stationById(stop.stationId), travelDate))) return [];
+      const departure = selectedStops[0]?.departureTime ?? selectedStops[0]?.time;
+      const arrival = selectedStops.at(-1)?.time;
+      if (departure === undefined || arrival === undefined || arrival <= departure) return [];
+      const stops = selectedStops.map((stop) => ({ station: stationById(stop.stationId), time: stop.time, ...(stop.departureTime !== undefined ? { departureTime: stop.departureTime } : {}) }));
+      return [
+        {
+          id: `${from.id}~${to.id}~${dayOffset}~bg${run.number}`,
+          number: run.number,
+          type: 'BG:VOZ' as const,
+          from,
+          to,
+          depart: departure,
+          arrive: arrival,
+          duration: arrival - departure,
+          group: run.group,
+          status: 'scheduled' as const,
+          delay: 0,
+          dayOffset,
+          stops,
+          publishedSchedule: true,
+          ...(run.officialNote ? { officialNote: run.officialNote } : {}),
+        },
+      ];
+    })
+    .sort((a, b) => a.depart - b.depart || a.number - b.number);
 }
 
 export function tripFromId(id: string, now = new Date()): Trip | undefined {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Animated, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -27,21 +27,19 @@ export function InfoButton({ onPress, label }: { onPress: () => void; label: str
 export function InfoSheet({ visible, onClose, rows }: { visible: boolean; onClose: () => void; rows: InfoRow[] }) {
   const colors = useColors();
   const { t } = useTranslation();
-  const toneColor = (tone: InfoRow['tone']): string => (
-    tone === 'warning' ? colors.warning : tone === 'success' ? colors.success : tone === 'muted' ? colors.muted : colors.ink
-  );
+  const toneColor = (tone: InfoRow['tone']): string => (tone === 'warning' ? colors.warning : tone === 'success' ? colors.success : tone === 'muted' ? colors.muted : colors.ink);
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} accessibilityViewIsModal supportedOrientations={['portrait']}>
       <View style={s.infoBackdrop}>
         <Pressable accessibilityRole="button" accessibilityLabel={t('close')} onPress={onClose} style={StyleSheet.absoluteFill} />
-        <View style={[s.infoSheet, { backgroundColor: colors.surface }]}>
+        <View style={[s.infoSheet, { backgroundColor: colors.surface }]} accessibilityLiveRegion="polite" accessibilityViewIsModal>
           <View style={s.infoHead}>
             <View style={s.infoTitleRow}>
-              <Feather name="info" size={18} color={colors.accent} />
+              <Feather name="info" size={18} color={colors.accent} accessibilityHidden />
               <Text style={[s.infoTitle, { color: colors.ink }]}>{t('infoTitle')}</Text>
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel={t('close')} onPress={onClose} style={s.infoClose}>
-              <Feather name="x" size={20} color={colors.ink} />
+              <Feather name="x" size={20} color={colors.ink} accessibilityHidden />
             </Pressable>
           </View>
           <ScrollView style={s.infoScroll} contentContainerStyle={s.infoBody} showsVerticalScrollIndicator={false}>
@@ -71,7 +69,7 @@ export function StatusBadge({ trip }: { trip: Trip }) {
   return <Text style={{ color: m.col, fontSize: fontSize(13, largeText), fontWeight: '600' }}>{m.label}</Text>;
 }
 
-export function TripCard({ trip, onPress }: { trip: Trip & Partial<Pick<EnrichedTrip, 'live' | 'source' | 'sourceTime'>>; onPress: () => void }) {
+export const TripCard = memo(function TripCard({ trip, onPress }: { trip: Trip & Partial<Pick<EnrichedTrip, 'live' | 'source' | 'sourceTime'>>; onPress: (trip: Trip) => void }) {
   const colors = useColors();
   const largeText = useTracked((state) => state.settings.largeText);
   const { t } = useTranslation();
@@ -80,10 +78,7 @@ export function TripCard({ trip, onPress }: { trip: Trip & Partial<Pick<Enriched
   const currentPlatform = trip.live?.platform ?? trip.platform;
   useEffect(() => {
     if (lastPlatform.current !== undefined && currentPlatform !== undefined && lastPlatform.current !== currentPlatform) {
-      Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 180, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0, duration: 500, useNativeDriver: true }),
-      ]).start();
+      Animated.sequence([Animated.timing(pulse, { toValue: 1, duration: 180, useNativeDriver: true }), Animated.timing(pulse, { toValue: 0, duration: 500, useNativeDriver: true })]).start();
     }
     lastPlatform.current = currentPlatform;
   }, [currentPlatform, pulse]);
@@ -92,19 +87,42 @@ export function TripCard({ trip, onPress }: { trip: Trip & Partial<Pick<Enriched
   const routeTint = route ? routeColor(route, colors) : undefined;
   return (
     <Animated.View style={{ opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.62] }) }}>
-      <MotionPressable onPress={onPress} accessibilityRole="button" style={[s.card, { backgroundColor: colors.surface, borderLeftWidth: routeTint || trip.status === 'cancelled' ? 4 : 0, borderLeftColor: trip.status === 'cancelled' ? colors.accent : routeTint ?? colors.accent }]}>
+      <MotionPressable
+        onPress={() => onPress(trip)}
+        accessibilityRole="button"
+        style={[
+          s.card,
+          {
+            backgroundColor: colors.surface,
+            borderLeftWidth: routeTint || trip.status === 'cancelled' ? 4 : 0,
+            borderLeftColor: trip.status === 'cancelled' ? colors.accent : (routeTint ?? colors.accent),
+          },
+        ]}
+      >
         <View style={s.row}>
-          <View style={{ alignItems: 'flex-start' }}><Text style={[s.time, { color: colors.ink, fontSize: fontSize(28, largeText) }]}>{fmt(trip.depart)}</Text><Text style={[s.source, { color: colors.muted }]}>{source}</Text></View>
-          <View style={s.line}><View style={s.dot} /></View>
-          <View style={{ alignItems: 'flex-end' }}><Text style={[s.time, { color: colors.ink, fontSize: fontSize(28, largeText) }]}>{fmt(trip.arrive)}</Text><Text style={[s.source, { color: colors.muted }]}>{trip.platform ? t('platform', { number: trip.platform }) : ' '}</Text></View>
+          <View style={{ alignItems: 'flex-start' }}>
+            <Text style={[s.time, { color: colors.ink, fontSize: fontSize(28, largeText) }]}>{fmt(trip.depart)}</Text>
+            <Text style={[s.source, { color: colors.muted }]}>{source}</Text>
+          </View>
+          <View style={s.line}>
+            <View style={s.dot} />
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={[s.time, { color: colors.ink, fontSize: fontSize(28, largeText) }]}>{fmt(trip.arrive)}</Text>
+            <Text style={[s.source, { color: colors.muted }]}>{trip.platform ? t('platform', { number: trip.platform }) : ' '}</Text>
+          </View>
         </View>
         <View style={[s.row, { marginTop: 8 }]}>
-          <Text style={[s.sub, { color: colors.muted, fontSize: fontSize(14, largeText) }]}>{dur(trip.duration)} · {t('direct')}</Text>
+          <Text style={[s.sub, { color: colors.muted, fontSize: fontSize(14, largeText) }]}>
+            {dur(trip.duration)} · {t('direct')}
+          </Text>
         </View>
         <View style={[s.row, { marginTop: 8 }]}>
           <View style={[s.pill, { backgroundColor: colors.soft }]}>
             {routeTint ? <View style={[s.routeDot, { backgroundColor: routeTint }]} /> : null}
-            <Text style={[s.pillT, { color: colors.ink }]}>{trip.type} {trip.number}</Text>
+            <Text style={[s.pillT, { color: colors.ink }]}>
+              {trip.type} {trip.number}
+            </Text>
           </View>
           <StatusBadge trip={trip} />
         </View>
@@ -112,11 +130,9 @@ export function TripCard({ trip, onPress }: { trip: Trip & Partial<Pick<Enriched
       </MotionPressable>
     </Animated.View>
   );
-}
+});
 
-export function StationPickerModal({ visible, onClose, onChange }: {
-  visible: boolean; onClose: () => void; onChange: (id: string) => void;
-}) {
+export function StationPickerModal({ visible, onClose, onChange }: { visible: boolean; onClose: () => void; onChange: (id: string) => void }) {
   const colors = useColors();
   const [q, setQ] = useState('');
   const [locating, setLocating] = useState(false);
@@ -125,38 +141,87 @@ export function StationPickerModal({ visible, onClose, onChange }: {
   const addRecentStation = useTracked((state) => state.addRecentStation);
   const largeText = useTracked((state) => state.settings.largeText);
   const filtered = useMemo(() => STATIONS.filter((x) => norm(x.name).includes(norm(q))), [q]);
-  const list = useMemo(() => q ? filtered : [...recentStations.map((id) => STATIONS.find((station) => station.id === id)).filter((station): station is (typeof STATIONS)[number] => station !== undefined), ...filtered.filter((station) => !recentStations.includes(station.id))], [q, filtered, recentStations]);
-  const close = () => { setQ(''); onClose(); };
+  const list = useMemo(
+    () =>
+      q
+        ? filtered
+        : [
+            ...recentStations.map((id) => STATIONS.find((station) => station.id === id)).filter((station): station is (typeof STATIONS)[number] => station !== undefined),
+            ...filtered.filter((station) => !recentStations.includes(station.id)),
+          ],
+    [q, filtered, recentStations],
+  );
+  const close = () => {
+    setQ('');
+    onClose();
+  };
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={close}>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
         <View style={s.mh}>
-          <TextInput autoFocus placeholder={t('stationSearch')} placeholderTextColor={colors.muted} value={q} onChangeText={setQ} style={[s.input, { backgroundColor: colors.surface, color: colors.ink }]} />
+          <TextInput
+            autoFocus
+            placeholder={t('stationSearch')}
+            placeholderTextColor={colors.muted}
+            value={q}
+            onChangeText={setQ}
+            style={[s.input, { backgroundColor: colors.surface, color: colors.ink }]}
+          />
           <Pressable onPress={close} accessibilityLabel={t('close')} style={s.x}>
             <Feather name="x" size={24} color={colors.ink} />
           </Pressable>
         </View>
-        <Pressable disabled={locating} accessibilityRole="button" onPress={async () => {
-          setLocating(true);
-          try {
-            const result = await locateNearestStation();
-            if (result.status === 'denied') { Alert.alert(t('locationPermissionTitle'), t('locationPermissionBody')); return; }
-            if (result.status === 'error') { Alert.alert(t('locationErrorTitle'), t('locationErrorBody')); return; }
-            addRecentStation(result.station.id);
-            onChange(result.station.id);
-            close();
-            if (!result.precise) Alert.alert(t('locationApproximateTitle'), t('locationApproximateBody'));
-          } finally { setLocating(false); }
-        }} style={[s.nearest, { backgroundColor: colors.soft }]}><Feather name="crosshair" size={18} color={colors.ink} /><Text style={[s.nearestText, { color: colors.ink }]}>{locating ? t('findingLocation') : t('nearestStation')}</Text></Pressable>
+        <Pressable
+          disabled={locating}
+          accessibilityRole="button"
+          onPress={async () => {
+            setLocating(true);
+            try {
+              const result = await locateNearestStation();
+              if (result.status === 'denied') {
+                Alert.alert(t('locationPermissionTitle'), t('locationPermissionBody'));
+                return;
+              }
+              if (result.status === 'error') {
+                Alert.alert(t('locationErrorTitle'), t('locationErrorBody'));
+                return;
+              }
+              addRecentStation(result.station.id);
+              onChange(result.station.id);
+              close();
+              if (!result.precise) Alert.alert(t('locationApproximateTitle'), t('locationApproximateBody'));
+            } finally {
+              setLocating(false);
+            }
+          }}
+          style={[s.nearest, { backgroundColor: colors.soft }]}
+        >
+          <Feather name="crosshair" size={18} color={colors.ink} />
+          <Text style={[s.nearestText, { color: colors.ink }]}>{locating ? t('findingLocation') : t('nearestStation')}</Text>
+        </Pressable>
         {!q && recentStations.length > 0 && <Text style={[s.recentTitle, { color: colors.muted }]}>{t('recentStations')}</Text>}
         <FlatList
           data={list}
           keyExtractor={(x) => x.id}
           keyboardShouldPersistTaps="handled"
           renderItem={({ item }) => (
-            <Pressable onPress={() => { if (stationClosedNow(item)) { Alert.alert(t('stationClosed'), t('stationClosedNotice')); return; } addRecentStation(item.id); onChange(item.id); close(); }} style={[s.item, { borderBottomColor: colors.divider }]}>
+            <Pressable
+              onPress={() => {
+                if (stationClosedNow(item)) {
+                  Alert.alert(t('stationClosed'), t('stationClosedNotice'));
+                  return;
+                }
+                addRecentStation(item.id);
+                onChange(item.id);
+                close();
+              }}
+              style={[s.item, { borderBottomColor: colors.divider }]}
+            >
               <Feather name="map-pin" size={18} color={colors.muted} />
-              <View style={{ flex: 1 }}><Text style={[s.itemT, { color: colors.ink, fontSize: fontSize(16, largeText) }]}>{stationName(item, i18n.language)}</Text>{stationClosedNow(item) && <Text style={{ color: colors.warning, fontSize: 12 }}>{t('stationClosed')}</Text>}</View>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.itemT, { color: colors.ink, fontSize: fontSize(16, largeText) }]}>{stationName(item, i18n.language)}</Text>
+                {stationClosedNow(item) && <Text style={{ color: colors.warning, fontSize: 12 }}>{t('stationClosed')}</Text>}
+              </View>
             </Pressable>
           )}
         />
@@ -165,16 +230,19 @@ export function StationPickerModal({ visible, onClose, onChange }: {
   );
 }
 
-export function StationField({ label, value, onChange, accent }: {
-  label: string; value: string; onChange: (id: string) => void; accent?: boolean;
-}) {
+export function StationField({ label, value, onChange, accent }: { label: string; value: string; onChange: (id: string) => void; accent?: boolean }) {
   const colors = useColors();
   const [open, setOpen] = useState(false);
   const { i18n } = useTranslation();
   const largeText = useTracked((state) => state.settings.largeText);
   return (
     <>
-      <MotionPressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={`${label}: ${stationName(stationById(value), i18n.language)}`} style={[s.field, { backgroundColor: colors.surface }]}>
+      <MotionPressable
+        onPress={() => setOpen(true)}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${stationName(stationById(value), i18n.language)}`}
+        style={[s.field, { backgroundColor: colors.surface }]}
+      >
         <View style={[s.mark, accent ? { backgroundColor: colors.accent } : { borderWidth: 3, borderColor: colors.ink }]} />
         <View style={{ flex: 1 }}>
           <Text style={[s.fl, { color: colors.muted }]}>{label}</Text>
@@ -209,7 +277,8 @@ const s = StyleSheet.create({
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 24, minHeight: 52, borderBottomWidth: 1, borderBottomColor: c.divider },
   itemT: { fontSize: 16, color: c.ink },
   recentTitle: { paddingHorizontal: 24, paddingBottom: 8, fontSize: 13, fontWeight: '600' },
-  nearest: { marginHorizontal: 24, marginBottom: 12, minHeight: 48, borderRadius: 14, paddingHorizontal: 14, flexDirection: 'row', gap: 10, alignItems: 'center' }, nearestText: { fontSize: 14, fontWeight: '600' },
+  nearest: { marginHorizontal: 24, marginBottom: 12, minHeight: 48, borderRadius: 14, paddingHorizontal: 14, flexDirection: 'row', gap: 10, alignItems: 'center' },
+  nearestText: { fontSize: 14, fontWeight: '600' },
   infoButton: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   infoBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#00000066' },
   infoSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28, maxHeight: '78%' },

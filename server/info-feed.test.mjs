@@ -36,24 +36,35 @@ test('parses official notices into classified news items', () => {
 test('derives live updates from notice trains within the age window', () => {
   const feed = parseOfficialInfoPosts([post()], Date.parse('2026-12-13T08:00:00Z'));
   const updates = infoPostsToLiveUpdates(feed.items, Date.parse('2026-12-13T08:00:00Z'));
-  assert.deepEqual(updates.map((item) => [item.trainNumber, item.status]), [[2760, 'cancelled'], [2762, 'cancelled']]);
+  assert.deepEqual(
+    updates.map((item) => [item.trainNumber, item.status]),
+    [
+      [2760, 'cancelled'],
+      [2762, 'cancelled'],
+    ],
+  );
 });
 
 test('merges news feeds and keeps both official sources', () => {
   const notices = parseOfficialInfoPosts([post()], Date.parse('2026-12-13T08:00:00Z'));
   const site = {
-    items: [{
-      id: 7495,
-      title: 'Red vožnje 2026/2027',
-      excerpt: '',
-      publishedAt: '2026-12-12T20:55:04.000Z',
-      url: 'https://srbijavoz.rs/vesti/raspored/',
-    }],
+    items: [
+      {
+        id: 7495,
+        title: 'Red vožnje 2026/2027',
+        excerpt: '',
+        publishedAt: '2026-12-12T20:55:04.000Z',
+        url: 'https://srbijavoz.rs/vesti/raspored/',
+      },
+    ],
     fetchedAt: Date.parse('2026-12-13T08:00:00Z'),
     available: true,
     isStale: false,
   };
   const merged = mergeNewsFeeds(site, notices);
   assert.equal(merged.available, true);
-  assert.deepEqual(merged.items.map((item) => item.id).sort((a, b) => a - b), [7495, 41042]);
+  assert.deepEqual(
+    merged.items.map((item) => item.id).sort((a, b) => a - b),
+    [7495, 41042],
+  );
 });

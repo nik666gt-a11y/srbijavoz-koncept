@@ -1,11 +1,5 @@
 import bundledTimetable from '../src/bgvoz-2026-2027-timetable.json';
-import {
-  infoPostsToLiveUpdates,
-  mergeNewsFeeds,
-  parseOfficialInfoPosts,
-  parseOfficialRssNews,
-  parseOfficialWordPressNews,
-} from '../src/news';
+import { infoPostsToLiveUpdates, mergeNewsFeeds, parseOfficialInfoPosts, parseOfficialRssNews, parseOfficialWordPressNews } from '../src/news';
 import type { LiveUpdate } from '../src/live';
 
 // Cloudflare Worker API compatible with src/api.ts and src/push-registration.ts.
@@ -103,11 +97,66 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 const CYRILLIC_TO_LATIN: Record<string, string> = {
-  А: 'A', а: 'a', Б: 'B', б: 'b', В: 'V', в: 'v', Г: 'G', г: 'g', Д: 'D', д: 'd', Ђ: 'Đ', ђ: 'đ',
-  Е: 'E', е: 'e', Ж: 'Ž', ж: 'ž', З: 'Z', з: 'z', И: 'I', и: 'i', Ј: 'J', ј: 'j', К: 'K', к: 'k',
-  Л: 'L', л: 'l', Љ: 'Lj', љ: 'lj', М: 'M', м: 'm', Н: 'N', н: 'n', Њ: 'Nj', њ: 'nj', О: 'O', о: 'o',
-  П: 'P', п: 'p', Р: 'R', р: 'r', С: 'S', с: 's', Т: 'T', т: 't', Ћ: 'Ć', ћ: 'ć', У: 'U', у: 'u',
-  Ф: 'F', ф: 'f', Х: 'H', х: 'h', Ц: 'C', ц: 'c', Ч: 'Č', ч: 'č', Џ: 'Dž', џ: 'dž', Ш: 'Š', ш: 'š',
+  А: 'A',
+  а: 'a',
+  Б: 'B',
+  б: 'b',
+  В: 'V',
+  в: 'v',
+  Г: 'G',
+  г: 'g',
+  Д: 'D',
+  д: 'd',
+  Ђ: 'Đ',
+  ђ: 'đ',
+  Е: 'E',
+  е: 'e',
+  Ж: 'Ž',
+  ж: 'ž',
+  З: 'Z',
+  з: 'z',
+  И: 'I',
+  и: 'i',
+  Ј: 'J',
+  ј: 'j',
+  К: 'K',
+  к: 'k',
+  Л: 'L',
+  л: 'l',
+  Љ: 'Lj',
+  љ: 'lj',
+  М: 'M',
+  м: 'm',
+  Н: 'N',
+  н: 'n',
+  Њ: 'Nj',
+  њ: 'nj',
+  О: 'O',
+  о: 'o',
+  П: 'P',
+  п: 'p',
+  Р: 'R',
+  р: 'r',
+  С: 'S',
+  с: 's',
+  Т: 'T',
+  т: 't',
+  Ћ: 'Ć',
+  ћ: 'ć',
+  У: 'U',
+  у: 'u',
+  Ф: 'F',
+  ф: 'f',
+  Х: 'H',
+  х: 'h',
+  Ц: 'C',
+  ц: 'c',
+  Ч: 'Č',
+  ч: 'č',
+  Џ: 'Dž',
+  џ: 'dž',
+  Ш: 'Š',
+  ш: 'š',
 };
 
 function isRecord(value: unknown): value is RecordValue {
@@ -117,7 +166,7 @@ function isRecord(value: unknown): value is RecordValue {
 async function readKVJson<T>(env: Env, key: string, fallback: T): Promise<T> {
   try {
     const value = await env.SRBIJAVOZ_KV.get(key, 'json');
-    return value === null || value === undefined ? fallback : value as T;
+    return value === null || value === undefined ? fallback : (value as T);
   } catch {
     return fallback;
   }
@@ -141,8 +190,13 @@ function optionsResponse(): Response {
 function belgradeParts(date: Date) {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Europe/Belgrade',
-    year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
   }).formatToParts(date);
   const get = (type: string): string => parts.find((part) => part.type === type)?.value ?? '';
   const weekdayName = get('weekday');
@@ -171,8 +225,7 @@ export function officialSrbijaVozUrl(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password
-      && ['srbijavoz.rs', 'www.srbijavoz.rs', 'srbvoz.rs', 'www.srbvoz.rs'].includes(url.hostname.toLowerCase())
+    return url.protocol === 'https:' && !url.username && !url.password && ['srbijavoz.rs', 'www.srbijavoz.rs', 'srbvoz.rs', 'www.srbvoz.rs'].includes(url.hostname.toLowerCase())
       ? url.toString()
       : null;
   } catch {
@@ -181,11 +234,14 @@ export function officialSrbijaVozUrl(value: unknown): string | null {
 }
 
 const TRAIN_NOUN = String.raw`voz(?:|a|u|om|ovi|ova|ove|ovima|evima)`;
-const TRAIN_DISRUPTION = new RegExp(String.raw`\b(?:otkaz\w*|obustav\w*)\s+(?:(?:je|su|svi|svih|pojedini|pojedinih|odredjeni|odredjenih)\s+){0,3}\b${TRAIN_NOUN}\b|\b${TRAIN_NOUN}\b\s+(?:je\s+)?(?:otkaz\w*|obustav\w*)\b`);
+const TRAIN_DISRUPTION = new RegExp(
+  String.raw`\b(?:otkaz\w*|obustav\w*)\s+(?:(?:je|su|svi|svih|pojedini|pojedinih|odredjeni|odredjenih)\s+){0,3}\b${TRAIN_NOUN}\b|\b${TRAIN_NOUN}\b\s+(?:je\s+)?(?:otkaz\w*|obustav\w*)\b`,
+);
 const STATION_PASSENGER_CONTEXT = /\bstanic\w*\b.{0,60}\b(?:putnik\w*|ulazak|izlazak|ukrc\w*|iskrc\w*|peron\w*)\b|\b(?:putnik\w*|ulazak|izlazak|ukrc\w*|iskrc\w*|peron\w*)\b.{0,60}\bstanic\w*\b/;
 const REPLACEMENT_TRANSPORT = /\b(?:alternativn\w*|zamensk\w*) prevoz\w*\b|\bautobus\w* prevoz\w* (?:umesto|zbog)\b/;
 const ORGANIZED_TRAFFIC_CHANGE = /\b(?:izmen\w*|promen\w*) (?:u )?organizacij\w* (?:saobrac\w*|voz\w*)/;
-const EXPLICIT_TRAFFIC_CHANGE = /\b(?:ne saobrac\w*|uspostavljanj\w* saobrac\w*|(?:obustav\w*|prekid\w*|zatvaranj\w*|zatvoren\w*).{0,60}(?:saobrac\w*|prug\w*|relacij\w*|linij\w*)|(?:saobrac\w*|prug\w*|relacij\w*|linij\w*).{0,60}(?:obustav\w*|prekid\w*|zatvaranj\w*|zatvoren\w*))\b/;
+const EXPLICIT_TRAFFIC_CHANGE =
+  /\b(?:ne saobrac\w*|uspostavljanj\w* saobrac\w*|(?:obustav\w*|prekid\w*|zatvaranj\w*|zatvoren\w*).{0,60}(?:saobrac\w*|prug\w*|relacij\w*|linij\w*)|(?:saobrac\w*|prug\w*|relacij\w*|linij\w*).{0,60}(?:obustav\w*|prekid\w*|zatvaranj\w*|zatvoren\w*))\b/;
 const TICKET_OR_SALES_CONTEXT = /\b(?:kart\w*|karat\w*|prodaj\w*|cen\w*|blagajn\w*|rezervacij\w*)\b/;
 const MOVEMENT_CONTEXT = new RegExp(String.raw`\b(?:saobrac\w*|${TRAIN_NOUN}|prug\w*|relacij\w*|linij\w*|stanic\w*|putnick\w*|polazak\w*|dolas\w*|prevoz\w*|autobus\w*|kolosek\w*)\b`);
 
@@ -193,14 +249,21 @@ const MOVEMENT_CONTEXT = new RegExp(String.raw`\b(?:saobrac\w*|${TRAIN_NOUN}|pru
 export function isCriticalServiceNotice(article: Pick<NewsArticle, 'title' | 'excerpt'>): boolean {
   const text = normalize(`${article.title} ${article.excerpt}`);
   if (!text || (/\bteretn\w*/.test(text) && !/\bputnick\w*/.test(text))) return false;
-  const criticalChange = /\botkaz\w*|\bobustav\w*|\bzatvaranj\w*|\bzatvoren\w*|\bprekid\w*|\bne saobrac\w*|\bzaustavlj\w*/.test(text)
-    || ORGANIZED_TRAFFIC_CHANGE.test(text)
-    || REPLACEMENT_TRANSPORT.test(text)
-    || /\buspostavljanj\w* saobrac\w*/.test(text);
+  const criticalChange =
+    /\botkaz\w*|\bobustav\w*|\bzatvaranj\w*|\bzatvoren\w*|\bprekid\w*|\bne saobrac\w*|\bzaustavlj\w*/.test(text) ||
+    ORGANIZED_TRAFFIC_CHANGE.test(text) ||
+    REPLACEMENT_TRANSPORT.test(text) ||
+    /\buspostavljanj\w* saobrac\w*/.test(text);
   if (!criticalChange || !MOVEMENT_CONTEXT.test(text)) return false;
-  if (TICKET_OR_SALES_CONTEXT.test(text) && !EXPLICIT_TRAFFIC_CHANGE.test(text)
-    && !REPLACEMENT_TRANSPORT.test(text) && !ORGANIZED_TRAFFIC_CHANGE.test(text)
-    && !STATION_PASSENGER_CONTEXT.test(text) && !TRAIN_DISRUPTION.test(text)) return false;
+  if (
+    TICKET_OR_SALES_CONTEXT.test(text) &&
+    !EXPLICIT_TRAFFIC_CHANGE.test(text) &&
+    !REPLACEMENT_TRANSPORT.test(text) &&
+    !ORGANIZED_TRAFFIC_CHANGE.test(text) &&
+    !STATION_PASSENGER_CONTEXT.test(text) &&
+    !TRAIN_DISRUPTION.test(text)
+  )
+    return false;
   return true;
 }
 
@@ -214,17 +277,21 @@ function normalizeNewsRss(value: string): NewsArticle[] {
 
 const EMPTY_NEWS: NewsCache = { items: [], fetchedAt: null, available: false, lastAttemptAt: null };
 const EMPTY_LIVE: LiveCache = {
-  updates: [], notices: [], fetchedAt: null, available: false, lastAttemptAt: null, source: OFFICIAL_LIVE_SOURCE,
+  updates: [],
+  notices: [],
+  fetchedAt: null,
+  available: false,
+  lastAttemptAt: null,
+  source: OFFICIAL_LIVE_SOURCE,
 };
 
 async function getLiveCache(env: Env): Promise<LiveCache> {
   const value = await readKVJson<unknown>(env, KV_KEYS.live, null);
   if (!isRecord(value) || value.source !== OFFICIAL_LIVE_SOURCE) return { ...EMPTY_LIVE };
-  const failureCode = value.failureCode === 'source-blocked' || value.failureCode === 'source-unavailable'
-    ? value.failureCode : undefined;
+  const failureCode = value.failureCode === 'source-blocked' || value.failureCode === 'source-unavailable' ? value.failureCode : undefined;
   return {
-    updates: Array.isArray(value.updates) ? value.updates as LiveUpdate[] : [],
-    notices: Array.isArray(value.notices) ? value.notices as NewsArticle[] : [],
+    updates: Array.isArray(value.updates) ? (value.updates as LiveUpdate[]) : [],
+    notices: Array.isArray(value.notices) ? (value.notices as NewsArticle[]) : [],
     fetchedAt: typeof value.fetchedAt === 'number' && Number.isFinite(value.fetchedAt) ? value.fetchedAt : null,
     available: value.available === true,
     lastAttemptAt: typeof value.lastAttemptAt === 'number' && Number.isFinite(value.lastAttemptAt) ? value.lastAttemptAt : null,
@@ -262,16 +329,34 @@ async function pollOfficialLive(env: Env, now: Date): Promise<void> {
   try {
     const notices = await fetchOfficialInfoNotices();
     const updates = infoPostsToLiveUpdates(notices, nowMs, LIVE_MAX_AGE_MS);
-    await writeKVJson(env, KV_KEYS.live, {
-      updates, notices, fetchedAt: nowMs, available: true, lastAttemptAt: nowMs, source: OFFICIAL_LIVE_SOURCE,
-    }, 7 * 24 * 60 * 60);
+    await writeKVJson(
+      env,
+      KV_KEYS.live,
+      {
+        updates,
+        notices,
+        fetchedAt: nowMs,
+        available: true,
+        lastAttemptAt: nowMs,
+        source: OFFICIAL_LIVE_SOURCE,
+      },
+      7 * 24 * 60 * 60,
+    );
   } catch (error) {
     const status = (error as { status?: number }).status;
     if (status !== undefined && [401, 403, 406, 429].includes(status)) failureCode = 'source-blocked';
     const stillFresh = cached.fetchedAt !== null && nowMs - cached.fetchedAt <= LIVE_MAX_AGE_MS;
-    await writeKVJson(env, KV_KEYS.live, {
-      ...cached, available: stillFresh, lastAttemptAt: nowMs, failureCode,
-    }, 7 * 24 * 60 * 60);
+    await writeKVJson(
+      env,
+      KV_KEYS.live,
+      {
+        ...cached,
+        available: stillFresh,
+        lastAttemptAt: nowMs,
+        failureCode,
+      },
+      7 * 24 * 60 * 60,
+    );
   }
 }
 
@@ -296,7 +381,7 @@ async function sendExpoPush(token: string, title: string, body: string, data: Re
       body: JSON.stringify([{ to: token, sound: 'default', priority: 'high', title, body, data }]),
     });
     if (!response.ok) return false;
-    const result = await response.json() as { data?: Array<{ status?: string }> };
+    const result = (await response.json()) as { data?: Array<{ status?: string }> };
     return result.data?.[0]?.status !== 'error';
   } catch {
     return false;
@@ -307,8 +392,7 @@ async function pollOfficialNews(env: Env, now: Date): Promise<void> {
   const cached = await readKVJson<NewsCache>(env, KV_KEYS.news, EMPTY_NEWS);
   const nowMs = now.getTime();
   const liveCached = await getLiveCache(env);
-  const liveUsable = liveCached.available && liveCached.fetchedAt !== null
-    && nowMs - liveCached.fetchedAt <= LIVE_MAX_AGE_MS;
+  const liveUsable = liveCached.available && liveCached.fetchedAt !== null && nowMs - liveCached.fetchedAt <= LIVE_MAX_AGE_MS;
   const retryBlocked = cached.lastAttemptAt !== null && nowMs - cached.lastAttemptAt < NEWS_POLL_INTERVAL_MS;
   // If the regular news cache is empty but official live notices are available,
   // serve those immediately instead of waiting for the 15-minute retry window.
@@ -362,31 +446,41 @@ async function pollOfficialNews(env: Env, now: Date): Promise<void> {
   const liveFresh = live.available && live.fetchedAt !== null && nowMs - live.fetchedAt <= LIVE_MAX_AGE_MS;
   const merged = mergeNewsFeeds(
     {
-      items: regular, fetchedAt: regularAvailable ? nowMs : null, available: regularAvailable,
-      isStale: !regularAvailable, ...(regularAvailable ? {} : { failureCode: regularFailure }),
+      items: regular,
+      fetchedAt: regularAvailable ? nowMs : null,
+      available: regularAvailable,
+      isStale: !regularAvailable,
+      ...(regularAvailable ? {} : { failureCode: regularFailure }),
     },
     {
-      items: live.notices, fetchedAt: live.fetchedAt, available: liveFresh,
-      isStale: !liveFresh, ...(live.failureCode ? { failureCode: live.failureCode } : {}),
+      items: live.notices,
+      fetchedAt: live.fetchedAt,
+      available: liveFresh,
+      isStale: !liveFresh,
+      ...(live.failureCode ? { failureCode: live.failureCode } : {}),
     },
   );
   if (!merged.available || merged.items.length === 0) {
-    const failureCode = merged.failureCode
-      ?? (regularFailure === 'source-blocked' || live.failureCode === 'source-blocked' ? 'source-blocked' : 'source-unavailable');
+    const failureCode = merged.failureCode ?? (regularFailure === 'source-blocked' || live.failureCode === 'source-blocked' ? 'source-blocked' : 'source-unavailable');
     await writeKVJson(env, KV_KEYS.news, { ...cached, available: false, lastAttemptAt: nowMs, failureCode }, 7 * 24 * 60 * 60);
     return;
   }
 
   const seen = new Set(cached.items.map((article) => article.id));
-  const criticalNew = cached.fetchedAt === null ? [] : merged.items.filter((article) => {
-    const publishedAt = Date.parse(article.publishedAt);
-    return !seen.has(article.id)
-      && Number.isFinite(publishedAt)
-      && publishedAt > cached.fetchedAt!
-      && publishedAt <= nowMs
-      && nowMs - publishedAt <= NEWS_MAX_AGE_MS
-      && isCriticalServiceNotice(article);
-  });
+  const criticalNew =
+    cached.fetchedAt === null
+      ? []
+      : merged.items.filter((article) => {
+          const publishedAt = Date.parse(article.publishedAt);
+          return (
+            !seen.has(article.id) &&
+            Number.isFinite(publishedAt) &&
+            publishedAt > cached.fetchedAt! &&
+            publishedAt <= nowMs &&
+            nowMs - publishedAt <= NEWS_MAX_AGE_MS &&
+            isCriticalServiceNotice(article)
+          );
+        });
   const next: NewsCache = {
     items: merged.items,
     fetchedAt: merged.fetchedAt ?? nowMs,
@@ -419,15 +513,20 @@ async function sendQueuedOfficialNewsPushes(env: Env, now: Date): Promise<void> 
   for (const [articleId, pending] of Object.entries(queue)) {
     const article = pending?.article;
     const publishedAt = article ? Date.parse(article.publishedAt) : Number.NaN;
-    if (!article || String(article.id) !== articleId || !officialSrbijaVozUrl(article.url)
-      || !Number.isFinite(publishedAt) || nowMs - publishedAt > NEWS_MAX_AGE_MS
-      || !isCriticalServiceNotice(article)) {
+    if (
+      !article ||
+      String(article.id) !== articleId ||
+      !officialSrbijaVozUrl(article.url) ||
+      !Number.isFinite(publishedAt) ||
+      nowMs - publishedAt > NEWS_MAX_AGE_MS ||
+      !isCriticalServiceNotice(article)
+    ) {
       delete queue[articleId];
       changed = true;
       continue;
     }
     const delivered = new Set(Array.isArray(pending.delivered) ? pending.delivered : []);
-    pending.lastAttemptAt = isRecord(pending.lastAttemptAt) ? pending.lastAttemptAt as Record<string, number> : {};
+    pending.lastAttemptAt = isRecord(pending.lastAttemptAt) ? (pending.lastAttemptAt as Record<string, number>) : {};
     for (const token of pending.tokens) {
       if (delivered.has(token)) continue;
       const subscription = subscriptions.find((item) => item.token === token);
@@ -442,7 +541,9 @@ async function sendQueuedOfficialNewsPushes(env: Env, now: Date): Promise<void> 
       pending.lastAttemptAt[token] = nowMs;
       const body = article.excerpt ? `${article.title} — ${article.excerpt}` : article.title;
       const sent = await sendExpoPush(subscription.token, 'Važna promena saobraćaja', body.slice(0, 240), {
-        type: 'official-news', articleId: article.id, url: article.url,
+        type: 'official-news',
+        articleId: article.id,
+        url: article.url,
       });
       if (sent) delivered.add(token);
       changed = true;
@@ -475,11 +576,15 @@ function sanitizeSubscription(value: unknown, now: number): PushSubscription | n
   const rawQuiet = isRecord(value.quietHours) ? value.quietHours : {};
   const startHour = Number.isInteger(rawQuiet.startHour) && Number(rawQuiet.startHour) >= 0 && Number(rawQuiet.startHour) <= 23 ? Number(rawQuiet.startHour) : 22;
   const endHour = Number.isInteger(rawQuiet.endHour) && Number(rawQuiet.endHour) >= 0 && Number(rawQuiet.endHour) <= 23 ? Number(rawQuiet.endHour) : 7;
-  const watchedTrips = Array.isArray(value.watchedTrips) ? value.watchedTrips.flatMap((item) => {
-    if (!isRecord(item) || typeof item.number !== 'number' || !Number.isInteger(item.number) || item.number <= 0
-      || typeof item.arriveMin !== 'number' || !Number.isFinite(item.arriveMin)) return [];
-    return [{ number: item.number, arriveMin: item.arriveMin, stationName: typeof item.stationName === 'string' ? item.stationName.slice(0, 100) : '' }];
-  }).slice(0, MAX_NUMBER_LIST) : [];
+  const watchedTrips = Array.isArray(value.watchedTrips)
+    ? value.watchedTrips
+        .flatMap((item) => {
+          if (!isRecord(item) || typeof item.number !== 'number' || !Number.isInteger(item.number) || item.number <= 0 || typeof item.arriveMin !== 'number' || !Number.isFinite(item.arriveMin))
+            return [];
+          return [{ number: item.number, arriveMin: item.arriveMin, stationName: typeof item.stationName === 'string' ? item.stationName.slice(0, 100) : '' }];
+        })
+        .slice(0, MAX_NUMBER_LIST)
+    : [];
   const myRoute = isRecord(value.myRoute) ? value.myRoute : null;
   return {
     token: value.token,
@@ -528,7 +633,7 @@ function newsResponse(cache: NewsCache, now: Date) {
     fetchedAt: cache.fetchedAt,
     available,
     isStale: !available,
-    failureCode: available ? null : cache.failureCode ?? 'source-unavailable',
+    failureCode: available ? null : (cache.failureCode ?? 'source-unavailable'),
   };
 }
 
@@ -550,8 +655,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   if (request.method === 'GET' && url.pathname === '/health') {
     const news = await readKVJson<NewsCache>(env, KV_KEYS.news, EMPTY_NEWS);
     const live = await getLiveCache(env);
-    const liveFresh = live.available && live.fetchedAt !== null
-      && Date.now() - live.fetchedAt <= LIVE_MAX_AGE_MS;
+    const liveFresh = live.available && live.fetchedAt !== null && Date.now() - live.fetchedAt <= LIVE_MAX_AGE_MS;
     const subscriptions = await getSubscriptions(env);
     return jsonResponse({
       ok: true,

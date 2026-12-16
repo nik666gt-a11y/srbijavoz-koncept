@@ -67,11 +67,7 @@ function statusFromText(statusValue: unknown, reason: string): LiveStatus | unde
 /** Parse the feed JSON. Invalid entries are skipped, never thrown. */
 export function parseFeed(json: unknown): LiveUpdate[] {
   if (isRecord(json) && (json.feedConfigured === false || json.isSample === true || json.source === 'simulation')) return [];
-  const raw: unknown[] = Array.isArray(json)
-    ? json
-    : isRecord(json) && Array.isArray(json.updates)
-      ? (json.updates as unknown[])
-      : [];
+  const raw: unknown[] = Array.isArray(json) ? json : isRecord(json) && Array.isArray(json.updates) ? (json.updates as unknown[]) : [];
   const out: LiveUpdate[] = [];
   for (const entry of raw) {
     if (!isRecord(entry) || entry.simulated === true || entry.isSample === true || entry.source === 'simulation') continue;
@@ -86,18 +82,10 @@ export function parseFeed(json: unknown): LiveUpdate[] {
     const status = statusFromText(entry.status, reason);
     const delayRaw = entry.delayMin ?? entry.delay ?? entry.delay_min;
     const delayText = reason.match(/(?:kasni|zakašn(?:jenje|juje)?|delay(?:ed)?|касни|кашњење)[^\d]{0,12}(\d{1,3})\s*(?:min|m|мин)?/i);
-    const delayMin = typeof delayRaw === 'number' && Number.isFinite(delayRaw)
-      ? Math.max(0, Math.round(delayRaw))
-      : delayText?.[1]
-        ? Number(delayText[1])
-        : undefined;
+    const delayMin = typeof delayRaw === 'number' && Number.isFinite(delayRaw) ? Math.max(0, Math.round(delayRaw)) : delayText?.[1] ? Number(delayText[1]) : undefined;
     const platformRaw = entry.platform ?? entry.peron;
     const platformText = reason.match(/(?:peron|platform|перон)[^\d]{0,8}(\d{1,2})/i);
-    const platform = typeof platformRaw === 'number' && Number.isFinite(platformRaw)
-      ? Math.round(platformRaw)
-      : platformText?.[1]
-        ? Number(platformText[1])
-        : undefined;
+    const platform = typeof platformRaw === 'number' && Number.isFinite(platformRaw) ? Math.round(platformRaw) : platformText?.[1] ? Number(platformText[1]) : undefined;
     const serviceDateRaw = entry.serviceDate ?? entry.service_date;
     const serviceDate = typeof serviceDateRaw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(serviceDateRaw) ? serviceDateRaw : undefined;
     out.push({
@@ -153,21 +141,13 @@ export function applyLive(trips: Trip[], updates: LiveUpdate[], now = new Date()
     const tripDate = serviceDateKey(trip.dayOffset, now);
     // Dated official notices apply only to the service date they mention, so
     // yesterday's cancellation cannot cancel today's same-number run.
-    const candidates = (byNumber.get(trip.number) ?? [])
-      .filter((update) => !update.serviceDate || update.serviceDate === tripDate);
+    const candidates = (byNumber.get(trip.number) ?? []).filter((update) => !update.serviceDate || update.serviceDate === tripDate);
     let live: LiveUpdate | undefined;
     for (const candidate of candidates) {
       if (!live || publicationTimestamp(candidate.publishedAt) >= publicationTimestamp(live.publishedAt)) live = candidate;
     }
     if (!live) return { ...trip, source: 'schedule' as const };
-    const status: Trip['status'] =
-      live.status === 'cancelled'
-        ? 'cancelled'
-        : live.status === 'delayed' || (live.delayMin ?? 0) > 0
-          ? 'delayed'
-          : live.status === 'onTime'
-            ? 'onTime'
-            : trip.status;
+    const status: Trip['status'] = live.status === 'cancelled' ? 'cancelled' : live.status === 'delayed' || (live.delayMin ?? 0) > 0 ? 'delayed' : live.status === 'onTime' ? 'onTime' : trip.status;
     const delay = status === 'delayed' ? Math.max(live.delayMin ?? trip.delay, 1) : 0;
     return {
       ...trip,
@@ -207,7 +187,10 @@ export function feedDate(publishedAt: string): string {
   const date = new Date(publicationTimestamp(publishedAt));
   if (Number.isNaN(date.getTime())) return publishedAt.slice(0, 10);
   const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Belgrade', year: 'numeric', month: '2-digit', day: '2-digit',
+    timeZone: 'Europe/Belgrade',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
   }).formatToParts(date);
   const get = (type: string): string => parts.find((part) => part.type === type)?.value ?? '';
   return `${get('year')}-${get('month')}-${get('day')}`;
@@ -225,11 +208,7 @@ export type Reliability = {
 export const RELIABILITY_MIN_OBSERVATIONS = 10;
 
 /** Append an observation, keeping at most `cap` per train (default 500). */
-export function recordObservation(
-  history: Record<string, Observation[]>,
-  obs: Observation,
-  cap = 500,
-): Record<string, Observation[]> {
+export function recordObservation(history: Record<string, Observation[]>, obs: Observation, cap = 500): Record<string, Observation[]> {
   const key = String(obs.trainNumber);
   const existing = history[key] ?? [];
   const serviceDate = obs.serviceDate ?? feedDate(obs.at);
@@ -252,11 +231,7 @@ export function recordObservation(
  * Reliability for one train number. Returns null while observations < 10,
  * in which case the UI must show "Nema dovoljno podataka" instead of a %.
  */
-export function computeReliability(
-  history: Record<string, Observation[]>,
-  trainNumber: number,
-  hour?: number,
-): Reliability | null {
+export function computeReliability(history: Record<string, Observation[]>, trainNumber: number, hour?: number): Reliability | null {
   const raw = history[String(trainNumber)] ?? [];
   const byServiceDate = new Map<string, Observation>();
   for (const observation of raw) {
@@ -329,13 +304,7 @@ export function isQuietHours(now: Date, quiet: QuietHours): boolean {
   return h >= quiet.startHour || h < quiet.endHour; // wraps midnight
 }
 
-export function shouldDeliverPush(opts: {
-  now: Date;
-  quiet: QuietHours;
-  isCancellation: boolean;
-  isMyRoute: boolean;
-  departsWithinHour: boolean;
-}): boolean {
+export function shouldDeliverPush(opts: { now: Date; quiet: QuietHours; isCancellation: boolean; isMyRoute: boolean; departsWithinHour: boolean }): boolean {
   if (!isQuietHours(opts.now, opts.quiet)) return true;
   // Only exception: cancellation of a "Moj put" train departing within the next hour.
   return opts.isCancellation && opts.isMyRoute && opts.departsWithinHour;
@@ -360,23 +329,19 @@ export type LeaveNow = {
  * @param walkMin minutes to reach the platform
  * @param bufferMin safety buffer before departure
  */
-export function computeLeaveNow(
-  departMin: number,
-  delayMin: number,
-  walkMin: number,
-  bufferMin: number,
-  nowMin = 0,
-): LeaveNow {
+export function computeLeaveNow(departMin: number, delayMin: number, walkMin: number, bufferMin: number, nowMin = 0): LeaveNow {
   const effectiveDepart = departMin + Math.max(0, delayMin);
   const untilDepartureMin = Math.max(0, effectiveDepart - nowMin);
   const leaveInMin = Math.max(0, untilDepartureMin - walkMin - bufferMin);
   return { untilDepartureMin, leaveInMin, effectiveDepart };
 }
 
-export function leaveNowText(leave: LeaveNow, nowMin: number, platform?: number): string {
+export type Translate = (key: string, options?: Record<string, string | number>) => string;
+
+export function leaveNowText(leave: LeaveNow, nowMin: number, platform: number | undefined, t: Translate): string {
   const until = Math.max(0, leave.effectiveDepart - nowMin);
-  const peron = platform !== undefined ? `, peron ${platform}` : '';
-  return `Voz za ${until} min${peron}, krenite za ${leave.leaveInMin} min`;
+  const platformText = platform !== undefined ? t('leaveNowPlatform', { number: platform }) : '';
+  return t('leaveNowNotification', { minutes: until, platform: platformText, leave: leave.leaveInMin });
 }
 
 // ---------------------------------------------------------------------------
@@ -395,12 +360,7 @@ export type TransferCheck = {
  * @param secondDepart scheduled departure of the connecting train
  * @param minTransferMin minimum safe transfer time
  */
-export function checkTransfer(
-  firstArrive: number,
-  firstDelay: number,
-  secondDepart: number,
-  minTransferMin: number,
-): TransferCheck {
+export function checkTransfer(firstArrive: number, firstDelay: number, secondDepart: number, minTransferMin: number): TransferCheck {
   const slackMin = secondDepart - (firstArrive + Math.max(0, firstDelay));
   return { atRisk: slackMin < minTransferMin, slackMin };
 }
@@ -416,25 +376,15 @@ export type GroundAlternative = {
   groundFirst: boolean;
 };
 
-export function findNextTrain<T extends Pick<Trip, 'depart' | 'status'>>(
-  trips: T[],
-  afterMin: number,
-): T | undefined {
-  return trips
-    .filter((t) => t.status !== 'cancelled' && t.depart >= afterMin)
-    .sort((a, b) => a.depart - b.depart)[0];
+export function findNextTrain<T extends Pick<Trip, 'depart' | 'status'>>(trips: T[], afterMin: number): T | undefined {
+  return trips.filter((t) => t.status !== 'cancelled' && t.depart >= afterMin).sort((a, b) => a.depart - b.depart)[0];
 }
 
 /**
  * Decide the replacement order. Ground goes first when there is no next
  * train, or the next train is cancelled/far (> 45 min away).
  */
-export function buildAlternative(
-  trips: Trip[],
-  cancelledTrip: Trip,
-  groundMinutes: number,
-  nowMin = cancelledTrip.depart + 1,
-): { nextTrain?: Trip; ground: GroundAlternative } {
+export function buildAlternative(trips: Trip[], cancelledTrip: Trip, groundMinutes: number, nowMin = cancelledTrip.depart + 1): { nextTrain?: Trip; ground: GroundAlternative } {
   const nextTrain = findNextTrain(trips, Math.max(cancelledTrip.depart + 1, nowMin));
   const gapMin = nextTrain ? nextTrain.depart - nowMin : Number.POSITIVE_INFINITY;
   const groundFirst = !nextTrain || gapMin > 45;

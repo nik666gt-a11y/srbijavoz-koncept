@@ -1,0 +1,9 @@
+appId: rs.srbijavoz.koncept
+name: Service info sheet opens and closes
+---
+- launchApp
+- tapOn: 'Red vožnje'
+- tapOn: 'Informacije'
+- assertVisible: 'Informacije'
+- assertVisible: 'Preliminarni'
+- tapOn: 'Zatvori'

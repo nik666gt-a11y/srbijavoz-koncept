@@ -50,19 +50,29 @@ export const NETWORK_STATIONS: NetworkStation[] = [
 ];
 
 export const ROUTE_PATHS: Record<BgVozRouteId, string[]> = {
-  b: [
-    'batajnica', 'kamendin', 'zemunpolje', 'altina', 'zemun', 'tosinbunar', 'beograd',
-    'karadjordjevpark', 'vukovspomenik', 'pancevackimost', 'krnjacamost', 'krnjaca', 'sebes', 'ovca',
-  ],
+  b: ['batajnica', 'kamendin', 'zemunpolje', 'altina', 'zemun', 'tosinbunar', 'beograd', 'karadjordjevpark', 'vukovspomenik', 'pancevackimost', 'krnjacamost', 'krnjaca', 'sebes', 'ovca'],
   o: [
-    'ovca', 'sebes', 'krnjaca', 'krnjacamost', 'pancevackimost', 'vukovspomenik', 'karadjordjevpark',
-    'beograd', 'rakovica', 'knezevac', 'kijevo', 'resnik', 'belareka', 'barajevocentar',
-    'velikiborak', 'leskovackolubarski', 'stepojevac', 'vreoci', 'lazarevac',
+    'ovca',
+    'sebes',
+    'krnjaca',
+    'krnjacamost',
+    'pancevackimost',
+    'vukovspomenik',
+    'karadjordjevpark',
+    'beograd',
+    'rakovica',
+    'knezevac',
+    'kijevo',
+    'resnik',
+    'belareka',
+    'barajevocentar',
+    'velikiborak',
+    'leskovackolubarski',
+    'stepojevac',
+    'vreoci',
+    'lazarevac',
   ],
-  r: [
-    'beograd', 'rakovica', 'knezevac', 'kijevo', 'resnik', 'belareka', 'barajevocentar',
-    'velikiborak', 'leskovackolubarski', 'stepojevac', 'vreoci', 'lazarevac',
-  ],
+  r: ['beograd', 'rakovica', 'knezevac', 'kijevo', 'resnik', 'belareka', 'barajevocentar', 'velikiborak', 'leskovackolubarski', 'stepojevac', 'vreoci', 'lazarevac'],
 };
 
 const ROUTE_ORDER: BgVozRouteId[] = ['b', 'o', 'r'];

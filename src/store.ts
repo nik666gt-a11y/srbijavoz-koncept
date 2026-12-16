@@ -77,6 +77,31 @@ const defaultSettings: Settings = {
   minTransferMin: 5,
 };
 
+/**
+ * Merge persisted state over the current defaults so newly added fields survive
+ * upgrades and invalid/expired persisted values (e.g. a station removed from the
+ * active timetable bundle) fall back to safe defaults. Exported for tests.
+ */
+export function mergePersistedState(persisted: unknown, current: State): State {
+  const p = (persisted ?? {}) as Partial<State>;
+  const persistedSchedule = p.schedule;
+  return {
+    ...current,
+    ...p,
+    settings: { ...defaultSettings, ...(p.settings ?? {}), quietHours: { ...defaultSettings.quietHours, ...(p.settings?.quietHours ?? {}) } },
+    search: { ...current.search, ...(p.search ?? {}) },
+    schedule: {
+      stationId: persistedSchedule?.stationId && isCurrentTimetableStation(persistedSchedule.stationId) ? persistedSchedule.stationId : current.schedule.stationId,
+      arrivals: typeof persistedSchedule?.arrivals === 'boolean' ? persistedSchedule.arrivals : current.schedule.arrivals,
+    },
+    quick: { home: p.quick?.home ?? null, work: p.quick?.work ?? null },
+    map: { ...current.map, ...(p.map ?? {}) },
+    // Live feed snapshots are intentionally not persisted across app launches.
+    feed: current.feed,
+    timetable: { ...current.timetable, ...(p.timetable ?? {}) },
+  };
+}
+
 export const useTracked = create<State>()(
   persist(
     (set) => ({
@@ -84,7 +109,7 @@ export const useTracked = create<State>()(
       recent: [],
       recentStations: [],
       settings: defaultSettings,
-      search: { from: 'beograd', to: 'novisad', day: 0 },
+      search: { from: 'beograd', to: 'batajnica', day: 0 },
       schedule: { stationId: DEFAULT_SCHEDULE_STATION, arrivals: false },
       myRoute: { from: 'knezevac', to: 'vukovspomenik', departureTime: '08:00', warnMinutes: 10, walkMinutes: 5, enabled: false },
       quick: { home: null, work: null },
@@ -94,27 +119,22 @@ export const useTracked = create<State>()(
       feed: { updates: [], fetchedAt: null, available: false },
       timetable: { version: '2026/2027 BG:VOZ · provisional 36-date sample', validFrom: '2026-12-13', validTo: '2027-12-11', updatedAt: null, source: 'bundled' as const },
       lastNotified: {},
-      toggle: (id) =>
-        set((s) => ({ tracked: s.tracked.includes(id) ? s.tracked.filter((x) => x !== id) : [...s.tracked, id] })),
-      addRecent: (from, to, day) =>
-        set((s) => ({ recent: [{ from, to, day }, ...s.recent.filter((x) => x.from !== from || x.to !== to)].slice(0, 10) })),
-      addRecentStation: (id) =>
-        set((s) => ({ recentStations: [id, ...s.recentStations.filter((stationId) => stationId !== id)].slice(0, 5) })),
+      toggle: (id) => set((s) => ({ tracked: s.tracked.includes(id) ? s.tracked.filter((x) => x !== id) : [...s.tracked, id] })),
+      addRecent: (from, to, day) => set((s) => ({ recent: [{ from, to, day }, ...s.recent.filter((x) => x.from !== from || x.to !== to)].slice(0, 10) })),
+      addRecentStation: (id) => set((s) => ({ recentStations: [id, ...s.recentStations.filter((stationId) => stationId !== id)].slice(0, 5) })),
       setSettings: (settings) => set((s) => ({ settings: { ...s.settings, ...settings } })),
       setSearch: (search) => set((s) => ({ search: { ...s.search, ...search } })),
       setSchedule: (schedule) => set((s) => ({ schedule: { ...s.schedule, ...schedule } })),
       setMyRoute: (route) => set({ myRoute: route }),
       setQuick: (kind, route) => set((s) => ({ quick: { ...s.quick, [kind]: route } })),
-      toggleWatched: (id) =>
-        set((s) => ({ watched: s.watched.includes(id) ? s.watched.filter((x) => x !== id) : [...s.watched, id] })),
+      toggleWatched: (id) => set((s) => ({ watched: s.watched.includes(id) ? s.watched.filter((x) => x !== id) : [...s.watched, id] })),
       setMap: (map) => set((s) => ({ map: { ...s.map, ...map } })),
       setReliability: (reliability) => set({ reliability }),
       setFeed: (feed) => set({ feed }),
       setTimetable: (timetable) => set((s) => ({ timetable: { ...s.timetable, ...timetable } })),
       setLastNotified: (tripId, key) => set((s) => ({ lastNotified: { ...s.lastNotified, [tripId]: key } })),
       clearRecent: () => set({ recent: [], recentStations: [] }),
-      clearData: () =>
-        set({ tracked: [], recent: [], recentStations: [], watched: [], lastNotified: {}, reliability: {} }),
+      clearData: () => set({ tracked: [], recent: [], recentStations: [], watched: [], lastNotified: {}, reliability: {} }),
     }),
     {
       name: 'srbijavoz-storage',
@@ -136,25 +156,7 @@ export const useTracked = create<State>()(
         lastNotified: s.lastNotified,
       }),
       // Merge persisted state over defaults so new fields survive old installs.
-      merge: (persisted, current) => {
-        const p = (persisted ?? {}) as Partial<State>;
-        const persistedSchedule = p.schedule;
-        return {
-          ...current,
-          ...p,
-          settings: { ...defaultSettings, ...(p.settings ?? {}), quietHours: { ...defaultSettings.quietHours, ...(p.settings?.quietHours ?? {}) } },
-          search: { ...current.search, ...(p.search ?? {}) },
-          schedule: {
-            stationId: persistedSchedule?.stationId && isCurrentTimetableStation(persistedSchedule.stationId) ? persistedSchedule.stationId : current.schedule.stationId,
-            arrivals: typeof persistedSchedule?.arrivals === 'boolean' ? persistedSchedule.arrivals : current.schedule.arrivals,
-          },
-          quick: { home: p.quick?.home ?? null, work: p.quick?.work ?? null },
-          map: { ...current.map, ...(p.map ?? {}) },
-          // Live feed snapshots are intentionally not persisted across app launches.
-          feed: current.feed,
-          timetable: { ...current.timetable, ...(p.timetable ?? {}) },
-        };
-      },
+      merge: (persisted, current) => mergePersistedState(persisted, current),
     },
   ),
 );

@@ -18,9 +18,7 @@ describe('official news payload validation', () => {
       available: true,
       isStale: false,
       fetchedAt,
-      items: [
-        { id: 7495, title: 'Red vožnje 2026/2027', excerpt: 'New timetable notice', publishedAt: '2026-12-11T08:39:14Z', url: 'https://srbijavoz.rs/vesti/raspored/' },
-      ],
+      items: [{ id: 7495, title: 'Red vožnje 2026/2027', excerpt: 'New timetable notice', publishedAt: '2026-12-11T08:39:14Z', url: 'https://srbijavoz.rs/vesti/raspored/' }],
     });
     expect(result).toMatchObject({ available: true, isStale: false, fetchedAt });
     expect(result.items).toHaveLength(1);
@@ -49,49 +47,58 @@ describe('official news payload validation', () => {
 
   it('parses and sanitizes the official WordPress response for direct news fallback', () => {
     const fetchedAt = Date.parse('2026-12-12T10:00:00Z');
-    const result = parseOfficialWordPressNews([
-      {
-        id: 7495,
-        title: { rendered: '<p>РЕД&nbsp;ВОЖЊЕ &#8211; 2026/2027</p>' },
-        excerpt: { rendered: '<p>Званично <strong>обавештење</strong> &amp; детаљи.</p>' },
-        date_gmt: '2026-12-11T08:39:14',
-        link: 'https://srbijavoz.rs/novi-red-voznje/',
-      },
-      {
-        id: 7496,
-        title: { rendered: 'Untrusted URL' },
-        date_gmt: '2026-12-11T09:00:00',
-        link: 'https://srbijavoz.rs.attacker.example/fake',
-      },
-    ], fetchedAt);
+    const result = parseOfficialWordPressNews(
+      [
+        {
+          id: 7495,
+          title: { rendered: '<p>РЕД&nbsp;ВОЖЊЕ &#8211; 2026/2027</p>' },
+          excerpt: { rendered: '<p>Званично <strong>обавештење</strong> &amp; детаљи.</p>' },
+          date_gmt: '2026-12-11T08:39:14',
+          link: 'https://srbijavoz.rs/novi-red-voznje/',
+        },
+        {
+          id: 7496,
+          title: { rendered: 'Untrusted URL' },
+          date_gmt: '2026-12-11T09:00:00',
+          link: 'https://srbijavoz.rs.attacker.example/fake',
+        },
+      ],
+      fetchedAt,
+    );
 
     expect(result).toMatchObject({ available: true, isStale: false, fetchedAt });
-    expect(result.items).toEqual([expect.objectContaining({
-      id: 7495,
-      title: 'РЕД ВОЖЊЕ – 2026/2027',
-      excerpt: 'Званично обавештење & детаљи.',
-      publishedAt: '2026-12-11T08:39:14.000Z',
-      url: 'https://srbijavoz.rs/novi-red-voznje/',
-    })]);
+    expect(result.items).toEqual([
+      expect.objectContaining({
+        id: 7495,
+        title: 'РЕД ВОЖЊЕ – 2026/2027',
+        excerpt: 'Званично обавештење & детаљи.',
+        publishedAt: '2026-12-11T08:39:14.000Z',
+        url: 'https://srbijavoz.rs/novi-red-voznje/',
+      }),
+    ]);
   });
 
   it('normalizes Serbian-Cyrillic WordPress keys and a transliterated date separator', () => {
-    const result = parseOfficialWordPressNews([{
-      ид: 7495,
-      титле: { рендеред: '<p>РЕД ВОЖЊЕ 2026/2027</p>' },
-      ексцерпт: { рендеред: '<p>Званично обавештење</p>' },
-      дате_гмт: '2026-12-11Т08:39:14',
-      линк: 'https://srbijavoz.rs/novi-red-voznje/',
-      статус: 'публисх',
-    }]);
+    const result = parseOfficialWordPressNews([
+      {
+        ид: 7495,
+        титле: { рендеред: '<p>РЕД ВОЖЊЕ 2026/2027</p>' },
+        ексцерпт: { рендеред: '<p>Званично обавештење</p>' },
+        дате_гмт: '2026-12-11Т08:39:14',
+        линк: 'https://srbijavoz.rs/novi-red-voznje/',
+        статус: 'публисх',
+      },
+    ]);
 
-    expect(result.items).toEqual([expect.objectContaining({
-      id: 7495,
-      title: 'РЕД ВОЖЊЕ 2026/2027',
-      excerpt: 'Званично обавештење',
-      publishedAt: '2026-12-11T08:39:14.000Z',
-      url: 'https://srbijavoz.rs/novi-red-voznje/',
-    })]);
+    expect(result.items).toEqual([
+      expect.objectContaining({
+        id: 7495,
+        title: 'РЕД ВОЖЊЕ 2026/2027',
+        excerpt: 'Званично обавештење',
+        publishedAt: '2026-12-11T08:39:14.000Z',
+        url: 'https://srbijavoz.rs/novi-red-voznje/',
+      }),
+    ]);
   });
 
   it('parses the official RSS representation and safely derives an article id', () => {
@@ -106,13 +113,15 @@ describe('official news payload validation', () => {
     const result = parseOfficialRssNews(rss, Date.parse('2026-12-12T10:00:00Z'));
 
     expect(result).toMatchObject({ available: true, isStale: false });
-    expect(result.items).toEqual([expect.objectContaining({
-      id: 7495,
-      title: 'Обавештење о саобраћају',
-      excerpt: 'Проверите званичне информације & детаље.',
-      publishedAt: '2026-12-11T08:39:14.000Z',
-      url: 'https://srbijavoz.rs/vesti/obavestenje/',
-    })]);
+    expect(result.items).toEqual([
+      expect.objectContaining({
+        id: 7495,
+        title: 'Обавештење о саобраћају',
+        excerpt: 'Проверите званичне информације & детаље.',
+        publishedAt: '2026-12-11T08:39:14.000Z',
+        url: 'https://srbijavoz.rs/vesti/obavestenje/',
+      }),
+    ]);
   });
 
   it('rejects an invalid WordPress response instead of presenting it as fresh official news', () => {
@@ -152,24 +161,29 @@ describe('official info_post service notices', () => {
 
   it('parses official notices into classified news articles', () => {
     const feed = parseOfficialInfoPosts([post()], Date.parse('2026-12-13T08:00:00Z'));
-    expect(feed.items).toEqual([expect.objectContaining({
-      id: 41042,
-      category: 'cancel',
-      trains: [2760, 2762],
-      url: 'https://www.srbvoz.rs/info_post/izmena-organizacije/',
-    })]);
+    expect(feed.items).toEqual([
+      expect.objectContaining({
+        id: 41042,
+        category: 'cancel',
+        trains: [2760, 2762],
+        url: 'https://www.srbvoz.rs/info_post/izmena-organizacije/',
+      }),
+    ]);
   });
 
   it('derives live updates only for notice trains and keeps the stated service date', () => {
-    const feed = parseOfficialInfoPosts([
-      post(),
-      post({
-        id: 41021,
-        date_gmt: '2026-12-12T04:40:34',
-        title: { rendered: 'Kašnjenje međunarodnog voza' },
-        content: { rendered: '<p>Međunarodni voz br. 432 kasni u dolasku oko 55 minuta.</p>' },
-      }),
-    ], Date.parse('2026-12-13T08:00:00Z'));
+    const feed = parseOfficialInfoPosts(
+      [
+        post(),
+        post({
+          id: 41021,
+          date_gmt: '2026-12-12T04:40:34',
+          title: { rendered: 'Kašnjenje međunarodnog voza' },
+          content: { rendered: '<p>Međunarodni voz br. 432 kasni u dolasku oko 55 minuta.</p>' },
+        }),
+      ],
+      Date.parse('2026-12-13T08:00:00Z'),
+    );
     const updates = infoPostsToLiveUpdates(feed.items, Date.parse('2026-12-13T08:00:00Z'), 2 * 24 * 60 * 60_000);
     expect(updates).toEqual([
       expect.objectContaining({ trainNumber: 432, status: 'delayed', delayMin: 55 }),
@@ -180,12 +194,17 @@ describe('official info_post service notices', () => {
 
   it('merges regular site news and notices without duplicating the same URL', () => {
     const notice = parseOfficialInfoPosts([post()], Date.parse('2026-12-13T08:00:00Z'));
-    const site = parseOfficialWordPressNews([{
-      id: 7495,
-      date_gmt: '2026-12-12T20:55:04',
-      link: 'https://srbijavoz.rs/vesti/raspored/',
-      title: { rendered: 'Red vožnje 2026/2027' },
-    }], Date.parse('2026-12-13T08:00:00Z'));
+    const site = parseOfficialWordPressNews(
+      [
+        {
+          id: 7495,
+          date_gmt: '2026-12-12T20:55:04',
+          link: 'https://srbijavoz.rs/vesti/raspored/',
+          title: { rendered: 'Red vožnje 2026/2027' },
+        },
+      ],
+      Date.parse('2026-12-13T08:00:00Z'),
+    );
     const merged = mergeNewsFeeds(site, notice);
     expect(merged.items).toHaveLength(2);
     expect(merged.items.map((item) => item.id)).toEqual(expect.arrayContaining([41042, 7495]));

@@ -3,7 +3,6 @@ import { departuresFrom, generate, getPublishedBgRuns, isPublishedBgStation, ser
 import { parseFeed, type LiveUpdate, type Reliability } from './live';
 import { infoPostsToLiveUpdates, mergeNewsFeeds, parseNewsFeed, parseOfficialInfoPosts, parseOfficialRssNews, parseOfficialWordPressNews, type NewsFeed } from './news';
 
-
 export type TrainApi = {
   search(from: string, to: string, day: number): Promise<Trip[]>;
   departures(station: string, arrivals: boolean): Promise<Trip[]>;
@@ -45,7 +44,7 @@ export const trainApi: TrainApi = new LocalTimetableApi();
 /** Server base URL from app.json extra.serverUrl (empty = no server). */
 export function getServerUrl(): string {
   const extra = (Constants.expoConfig?.extra ?? {}) as { serverUrl?: string };
-  const configured = typeof extra.serverUrl === 'string' ? extra.serverUrl : process.env.EXPO_PUBLIC_SERVER_URL ?? '';
+  const configured = typeof extra.serverUrl === 'string' ? extra.serverUrl : (process.env.EXPO_PUBLIC_SERVER_URL ?? '');
   return configured.replace(/\/$/, '');
 }
 
@@ -136,10 +135,7 @@ export async function fetchOfficialNews(): Promise<NewsFeed> {
 
 async function fetchDirectLiveUpdates(): Promise<LiveResult> {
   try {
-    const feed = parseOfficialInfoPosts(
-      await fetchJson(OFFICIAL_INFO_POSTS_URL, 8000, { Accept: 'application/json', Cookie: 'rstr_script=lat' }),
-      Date.now(),
-    );
+    const feed = parseOfficialInfoPosts(await fetchJson(OFFICIAL_INFO_POSTS_URL, 8000, { Accept: 'application/json', Cookie: 'rstr_script=lat' }), Date.now());
     return { updates: infoPostsToLiveUpdates(feed.items, Date.now()), fetchedAt: Date.now(), available: true };
   } catch {
     return { updates: [], fetchedAt: Date.now(), available: false };
@@ -156,9 +152,7 @@ export async function fetchLiveUpdates(): Promise<LiveResult> {
   if (!base) return fetchDirectLiveUpdates();
   try {
     const json = await fetchJson(`${base}/live`);
-    const record = typeof json === 'object' && json !== null
-      ? json as { feedConfigured?: unknown; available?: unknown; isSample?: unknown; source?: unknown }
-      : {};
+    const record = typeof json === 'object' && json !== null ? (json as { feedConfigured?: unknown; available?: unknown; isSample?: unknown; source?: unknown }) : {};
     const explicitlySynthetic = record.isSample === true || record.source === 'simulation' || record.source === 'demo';
     const available = record.feedConfigured === true && record.available !== false && !explicitlySynthetic;
     return { updates: available ? parseFeed(json) : [], fetchedAt: Date.now(), available };

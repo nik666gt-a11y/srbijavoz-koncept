@@ -13,15 +13,7 @@ export type TransferOption = {
  * The concept timetable is incomplete elsewhere, so the function deliberately
  * refuses to invent transfer connections for illustrative routes.
  */
-export function findPublishedTransferOptions(
-  fromId: string,
-  toId: string,
-  dayOffset: number,
-  minTransferMin = 5,
-  nowMin = 0,
-  limit = 5,
-  now = new Date(),
-): TransferOption[] {
+export function findPublishedTransferOptions(fromId: string, toId: string, dayOffset: number, minTransferMin = 5, nowMin = 0, limit = 5, now = new Date()): TransferOption[] {
   if (!isPublishedBgStation(fromId) || !isPublishedBgStation(toId) || fromId === toId) return [];
   const options: TransferOption[] = [];
   const viaStations = STATIONS.filter((station) => station.id !== fromId && station.id !== toId && isPublishedBgStation(station.id));

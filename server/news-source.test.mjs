@@ -3,20 +3,24 @@ import assert from 'node:assert/strict';
 import { normalizeOfficialRssPosts, normalizeOfficialWordPressPosts } from './news-source.mjs';
 
 test('normalizes transliterated official WordPress keys and date separators', () => {
-  const result = normalizeOfficialWordPressPosts([{
-    ид: 7495,
-    титле: { рендеред: '<p>РЕД ВОЖЊЕ 2026/2027</p>' },
-    ексцерпт: { рендеред: '<p>Званично обавештење</p>' },
-    дате_гмт: '2026-12-11Т08:39:14',
-    линк: 'https://srbijavoz.rs/novi-red-voznje/',
-  }]);
-  assert.deepEqual(result, [{
-    id: 7495,
-    title: 'РЕД ВОЖЊЕ 2026/2027',
-    excerpt: 'Званично обавештење',
-    publishedAt: '2026-12-11T08:39:14.000Z',
-    url: 'https://srbijavoz.rs/novi-red-voznje/',
-  }]);
+  const result = normalizeOfficialWordPressPosts([
+    {
+      ид: 7495,
+      титле: { рендеред: '<p>РЕД ВОЖЊЕ 2026/2027</p>' },
+      ексцерпт: { рендеред: '<p>Званично обавештење</p>' },
+      дате_гмт: '2026-12-11Т08:39:14',
+      линк: 'https://srbijavoz.rs/novi-red-voznje/',
+    },
+  ]);
+  assert.deepEqual(result, [
+    {
+      id: 7495,
+      title: 'РЕД ВОЖЊЕ 2026/2027',
+      excerpt: 'Званично обавештење',
+      publishedAt: '2026-12-11T08:39:14.000Z',
+      url: 'https://srbijavoz.rs/novi-red-voznje/',
+    },
+  ]);
 });
 
 test('parses official RSS items and derives the numeric WordPress id from guid', () => {
@@ -27,13 +31,15 @@ test('parses official RSS items and derives the numeric WordPress id from guid',
     <guid isPermaLink="false">https://srbijavoz.rs/?p=7495</guid>
     <description><![CDATA[<p>Проверите <strong>званичне</strong> информације.</p>]]></description>
   </item></channel></rss>`;
-  assert.deepEqual(normalizeOfficialRssPosts(rss), [{
-    id: 7495,
-    title: 'Обавештење',
-    excerpt: 'Проверите званичне информације.',
-    publishedAt: '2026-12-11T08:39:14.000Z',
-    url: 'https://srbijavoz.rs/vesti/obavestenje/',
-  }]);
+  assert.deepEqual(normalizeOfficialRssPosts(rss), [
+    {
+      id: 7495,
+      title: 'Обавештење',
+      excerpt: 'Проверите званичне информације.',
+      publishedAt: '2026-12-11T08:39:14.000Z',
+      url: 'https://srbijavoz.rs/vesti/obavestenje/',
+    },
+  ]);
 });
 
 test('rejects RSS responses that are not official feed documents', () => {

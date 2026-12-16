@@ -7,7 +7,7 @@ function memoryEnv(): Env {
       async get(key, type) {
         const value = values.get(key);
         if (value === undefined) return null;
-        return type === 'json' ? JSON.parse(value) as unknown : value;
+        return type === 'json' ? (JSON.parse(value) as unknown) : value;
       },
       async put(key, value) {
         values.set(key, value);
@@ -33,25 +33,38 @@ describe('Cloudflare Worker API and official live status', () => {
   it('derives live status from official info_post notices and ignores legacy cache rows', async () => {
     const env = memoryEnv();
     const now = new Date('2026-12-11T12:30:00+01:00');
-    await env.SRBIJAVOZ_KV.put('state:live', JSON.stringify({
-      updates: [{ trainNumber: 7100, status: 'delayed', delayMin: 5, publishedAt: now.toISOString() }],
-      fetchedAt: now.getTime(), feedConfigured: false, available: true, source: 'legacy-cache',
-    }));
+    await env.SRBIJAVOZ_KV.put(
+      'state:live',
+      JSON.stringify({
+        updates: [{ trainNumber: 7100, status: 'delayed', delayMin: 5, publishedAt: now.toISOString() }],
+        fetchedAt: now.getTime(),
+        feedConfigured: false,
+        available: true,
+        source: 'legacy-cache',
+      }),
+    );
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
       status: 200,
-      async json() { return [infoPost()]; },
+      async json() {
+        return [infoPost()];
+      },
     } as Response);
     jest.useFakeTimers();
     try {
       jest.setSystemTime(now);
       const response = await handleRequest(new Request('https://worker.test/live'), env);
       expect(response.status).toBe(200);
-      const payload = await response.json() as {
-        source: string; available: boolean; feedConfigured: boolean; updates: Array<{ trainNumber: number; status?: string }>;
+      const payload = (await response.json()) as {
+        source: string;
+        available: boolean;
+        feedConfigured: boolean;
+        updates: Array<{ trainNumber: number; status?: string }>;
       };
       expect(payload).toMatchObject({
-        feedConfigured: true, available: true, source: 'official-info-post',
+        feedConfigured: true,
+        available: true,
+        source: 'official-info-post',
         updates: [expect.objectContaining({ trainNumber: 2760, status: 'cancelled' })],
       });
       const health = await handleRequest(new Request('https://worker.test/health'), env);
@@ -73,22 +86,38 @@ describe('Cloudflare Worker API and official live status', () => {
 
   it('requests official news and service notices on the first GET when KV is empty', async () => {
     const env = memoryEnv();
-    const posts = [{
-      id: 7495,
-      date_gmt: '2026-12-11T08:39:14',
-      link: 'https://srbijavoz.rs/vesti/raspored/',
-      title: { rendered: 'Red vožnje 2026/2027' },
-      excerpt: { rendered: 'Zvanično obaveštenje' },
-    }];
+    const posts = [
+      {
+        id: 7495,
+        date_gmt: '2026-12-11T08:39:14',
+        link: 'https://srbijavoz.rs/vesti/raspored/',
+        title: { rendered: 'Red vožnje 2026/2027' },
+        excerpt: { rendered: 'Zvanično obaveštenje' },
+      },
+    ];
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
-      if (url === INFO_URL) return { ok: true, status: 200, async json() { return []; } } as Response;
-      if (url === NEWS_URL) return { ok: true, status: 200, async json() { return posts; } } as Response;
+      if (url === INFO_URL)
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return [];
+          },
+        } as Response;
+      if (url === NEWS_URL)
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return posts;
+          },
+        } as Response;
       throw new Error(`Unexpected fetch: ${url}`);
     });
     try {
       const response = await handleRequest(new Request('https://worker.test/news'), env);
-      const payload = await response.json() as { available: boolean; failureCode: string | null; items: Array<{ id: number }> };
+      const payload = (await response.json()) as { available: boolean; failureCode: string | null; items: Array<{ id: number }> };
       expect(payload).toMatchObject({ available: true, failureCode: null, items: [{ id: 7495 }] });
       expect(fetchSpy).toHaveBeenCalledTimes(2);
       const newsCall = fetchSpy.mock.calls.find(([url]) => String(url) === NEWS_URL);
@@ -114,7 +143,7 @@ describe('Cloudflare Worker API and official live status', () => {
     });
     try {
       const response = await handleRequest(new Request('https://worker.test/news'), env);
-      const payload = await response.json() as { available: boolean; items: Array<{ id: number; title: string }> };
+      const payload = (await response.json()) as { available: boolean; items: Array<{ id: number; title: string }> };
       expect(payload).toMatchObject({ available: true, items: [{ id: 7495, title: 'Обавештење' }] });
       expect(fetchSpy).toHaveBeenCalledTimes(3);
       const rssCall = fetchSpy.mock.calls.find(([url]) => String(url) === RSS_URL);
@@ -130,7 +159,10 @@ describe('Cloudflare Worker API and official live status', () => {
     try {
       const firstResponse = await handleRequest(new Request('https://worker.test/news'), env);
       expect(await firstResponse.json()).toMatchObject({
-        available: false, isStale: true, fetchedAt: null, failureCode: 'source-blocked',
+        available: false,
+        isStale: true,
+        fetchedAt: null,
+        failureCode: 'source-blocked',
       });
       const secondResponse = await handleRequest(new Request('https://worker.test/news'), env);
       expect(await secondResponse.json()).toMatchObject({ failureCode: 'source-blocked' });
@@ -144,13 +176,20 @@ describe('Cloudflare Worker API and official live status', () => {
 
   it('exposes the app-compatible live, timetable, news and reliability responses', async () => {
     const env = memoryEnv();
-    await env.SRBIJAVOZ_KV.put('state:official-news', JSON.stringify({
-      items: [], fetchedAt: Date.now(), available: false, lastAttemptAt: Date.now(), failureCode: 'source-unavailable',
-    }));
+    await env.SRBIJAVOZ_KV.put(
+      'state:official-news',
+      JSON.stringify({
+        items: [],
+        fetchedAt: Date.now(),
+        available: false,
+        lastAttemptAt: Date.now(),
+        failureCode: 'source-unavailable',
+      }),
+    );
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('[]', { status: 200 }));
     try {
       const liveResponse = await handleRequest(new Request('https://worker.test/live'), env);
-      const live = await liveResponse.json() as { source: string; available: boolean; feedConfigured: boolean; updates: unknown[] };
+      const live = (await liveResponse.json()) as { source: string; available: boolean; feedConfigured: boolean; updates: unknown[] };
       expect(live).toMatchObject({ source: 'unavailable', available: false, feedConfigured: true, updates: [] });
 
       const timetableResponse = await handleRequest(new Request('https://worker.test/timetable-version'), env);
@@ -181,15 +220,25 @@ describe('Cloudflare Worker API and official live status', () => {
       myRouteNumbers: [],
       quietHours: { enabled: false, startHour: 22, endHour: 7 },
     };
-    const registered = await handleRequest(new Request('https://worker.test/push-subscriptions', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    }), env);
+    const registered = await handleRequest(
+      new Request('https://worker.test/push-subscriptions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      env,
+    );
     expect(registered.status).toBe(200);
     expect(await registered.json()).toEqual({ ok: true });
 
-    const gated = await handleRequest(new Request('https://worker.test/push-subscriptions', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    }), { ...env, API_KEY: 'configured-secret' });
+    const gated = await handleRequest(
+      new Request('https://worker.test/push-subscriptions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      { ...env, API_KEY: 'configured-secret' },
+    );
     expect(gated.status).toBe(401);
   });
 });

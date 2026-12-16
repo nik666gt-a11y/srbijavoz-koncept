@@ -22,10 +22,18 @@ import {
 import type { Trip } from './data';
 
 const testTrip = (overrides: Partial<Trip> = {}): Trip => ({
-  id: 'resnik~ovca~0~bg7100', number: 7100, type: 'BG:VOZ',
+  id: 'resnik~ovca~0~bg7100',
+  number: 7100,
+  type: 'BG:VOZ',
   from: { id: 'resnik', name: 'Resnik', lat: 44.7, lng: 20.49 },
   to: { id: 'ovca', name: 'Ovča', lat: 44.9, lng: 20.55 },
-  depart: 600, arrive: 660, duration: 60, status: 'scheduled', delay: 0, platform: 2, dayOffset: 0,
+  depart: 600,
+  arrive: 660,
+  duration: 60,
+  status: 'scheduled',
+  delay: 0,
+  platform: 2,
+  dayOffset: 0,
   stops: [
     { station: { id: 'resnik', name: 'Resnik', lat: 44.7, lng: 20.49 }, time: 600 },
     { station: { id: 'ovca', name: 'Ovča', lat: 44.9, lng: 20.55 }, time: 660 },
@@ -35,11 +43,13 @@ const testTrip = (overrides: Partial<Trip> = {}): Trip => ({
 
 describe('live feed integration helpers', () => {
   it('accepts the existing feed fields and extracts status, delay, platform and time', () => {
-    const updates = parseFeed({ updates: [
-      { train_number: '7100', reason: 'Voz kasni 8 min, peron 3', published_at: '2026-12-12T10:15:00+01:00' },
-      { number: 7101, reason: 'Otkazano zbog kvara', time: '14:32' },
-      { trainNumber: 'bad', reason: 'bad', publishedAt: 'not-a-date' },
-    ] });
+    const updates = parseFeed({
+      updates: [
+        { train_number: '7100', reason: 'Voz kasni 8 min, peron 3', published_at: '2026-12-12T10:15:00+01:00' },
+        { number: 7101, reason: 'Otkazano zbog kvara', time: '14:32' },
+        { trainNumber: 'bad', reason: 'bad', publishedAt: 'not-a-date' },
+      ],
+    });
     expect(updates).toHaveLength(2);
     expect(updates[0]).toMatchObject({ trainNumber: 7100, status: 'delayed', delayMin: 8, platform: 3 });
     expect(updates[1]).toMatchObject({ trainNumber: 7101, status: 'cancelled' });
@@ -120,7 +130,10 @@ describe('live feed integration helpers', () => {
   it('computes recalculated leave-now reminders and transfer risk', () => {
     const leave = computeLeaveNow(720, 8, 10, 5, 700);
     expect(leave).toMatchObject({ untilDepartureMin: 28, leaveInMin: 13, effectiveDepart: 728 });
-    expect(leaveNowText(leave, 700, 3)).toBe('Voz za 28 min, peron 3, krenite za 13 min');
+    const translate = (key: string, options?: Record<string, string | number>): string =>
+      key === 'leaveNowPlatform' ? `, peron ${options?.number}` : `Voz za ${options?.minutes} min${options?.platform}, krenite za ${options?.leave} min`;
+    expect(leaveNowText(leave, 700, 3, translate)).toBe('Voz za 28 min, peron 3, krenite za 13 min');
+    expect(leaveNowText(leave, 700, undefined, translate)).toBe('Voz za 28 min, krenite za 13 min');
     expect(checkTransfer(700, 7, 712, 6)).toMatchObject({ atRisk: true, slackMin: 5 });
     expect(checkTransfer(700, 0, 712, 6)).toMatchObject({ atRisk: false, slackMin: 12 });
   });

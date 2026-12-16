@@ -1,0 +1,12 @@
+node_modules
+.expo
+.expo-*
+dist
+data
+server/data
+server/.wrangler
+srbijavoz-worker
+*.json
+*.md
+*.png
+package-lock.json

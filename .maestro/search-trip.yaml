@@ -1,10 +1,11 @@
-appId: com.example.srbijavozkoncept
-name: Search and track a train
+appId: rs.srbijavoz.koncept
+name: Find and open a BG:VOZ trip
 ---
-- launchApp
-- tapOn: "Pronađi voz"
-- assertVisible: "Beograd Centar"
-- tapOn: "Soko"
-- assertVisible: "Prati voz"
-- tapOn: "Prati voz"
-- assertVisible: "Pratite ovaj voz"
+- launchApp:
+    clearState: true
+- assertVisible: 'Kuda putujete danas?'
+- tapOn: 'Pronađi voz'
+- assertVisible: 'Beograd Centar'
+- assertVisible: 'Batajnica'
+- tapOn: 'Po redu vožnje'
+- assertVisible: 'Prati voz'

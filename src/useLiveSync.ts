@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
+import i18n from './i18n';
 import { fetchLiveUpdates } from './api';
 import { feedDate, indexFeed, recordObservation, shouldNotify, signatureOf, signatureKey, isApproaching, type LiveUpdate, type Observation } from './live';
 import { notifyChange, notifyMeeting, notifyPlatformChange } from './notify';
@@ -61,8 +63,7 @@ async function refresh(): Promise<void> {
   }
   const oldByTrain = indexFeed(stateBefore.feed.updates);
   const newByTrain = indexFeed(result.updates);
-  const nextHistory = result.updates.reduce((history, update) =>
-    observationsFor(update).reduce((next, observation) => recordObservation(next, observation), history), stateBefore.reliability);
+  const nextHistory = result.updates.reduce((history, update) => observationsFor(update).reduce((next, observation) => recordObservation(next, observation), history), stateBefore.reliability);
   if (nextHistory !== stateBefore.reliability) useTracked.getState().setReliability(nextHistory);
   useTracked.getState().setFeed({ updates: result.updates, fetchedAt: result.fetchedAt, available: true });
 
@@ -70,7 +71,14 @@ async function refresh(): Promise<void> {
   const nowMin = currentMinute();
   for (const update of newByTrain.values()) {
     const previous = oldByTrain.get(update.trainNumber);
-    if (!previous || !shouldNotify(signatureOf({ status: previous.status ?? 'scheduled', delay: previous.delayMin ?? 0, platform: previous.platform }), signatureOf({ status: update.status ?? 'scheduled', delay: update.delayMin ?? 0, platform: update.platform }))) continue;
+    if (
+      !previous ||
+      !shouldNotify(
+        signatureOf({ status: previous.status ?? 'scheduled', delay: previous.delayMin ?? 0, platform: previous.platform }),
+        signatureOf({ status: update.status ?? 'scheduled', delay: update.delayMin ?? 0, platform: update.platform }),
+      )
+    )
+      continue;
     const matches = matchingTrips(update);
     for (const { trip, isMyRoute } of matches) {
       const signature = signatureKey(signatureOf({ status: update.status ?? trip.status, delay: update.delayMin ?? trip.delay, platform: update.platform ?? trip.platform }));
@@ -82,8 +90,8 @@ async function refresh(): Promise<void> {
       if (update.platform !== undefined && update.platform !== previous.platform) {
         await notifyPlatformChange(update.trainNumber, update.platform, quiet);
       } else {
-        const title = isCancellation ? 'Voz otkazan' : `Status voza ${update.trainNumber}`;
-        const body = update.reason ?? (isCancellation ? 'Polazak je otkazan.' : update.delayMin ? `Kašnjenje ${update.delayMin} min.` : 'Status je promenjen.');
+        const title = isCancellation ? i18n.t('trainCancelledTitle') : i18n.t('trainStatusTitle', { number: update.trainNumber });
+        const body = update.reason ?? (isCancellation ? i18n.t('trainCancelledBody') : update.delayMin ? i18n.t('delayNotificationBody', { minutes: update.delayMin }) : i18n.t('statusChangedBody'));
         await notifyChange({ title, body, quiet, isCancellation, isMyRoute, departsWithinHour });
       }
       useTracked.getState().setLastNotified(notificationKey, signature);
@@ -110,13 +118,57 @@ async function refresh(): Promise<void> {
 export function useLiveSync(): void {
   useEffect(() => {
     let disposed = false;
-    const run = async () => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let active = AppState.currentState === 'active';
+    let failures = 0;
+
+    function schedule(delay: number): void {
       if (disposed) return;
-      try { await refresh(); } catch { /* offline-safe */ }
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void run();
+      }, delay);
+    }
+
+    async function run(): Promise<void> {
+      if (disposed || !active) return;
+      try {
+        await refresh();
+        failures = 0;
+        schedule(POLL_MS);
+      } catch {
+        // Back off after failures instead of hammering an unreachable feed.
+        failures = Math.min(failures + 1, 5);
+        schedule(Math.min(POLL_MS * 2 ** failures, 10 * 60_000));
+      }
+    }
+
+    const start = (): void => {
+      if (active) return;
+      active = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      void run();
     };
-    void run();
-    const timer = setInterval(() => { void run(); }, POLL_MS);
-    return () => { disposed = true; clearInterval(timer); };
+    const stop = (): void => {
+      active = false;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') start();
+      else stop();
+    });
+    if (active) void run();
+    return () => {
+      disposed = true;
+      stop();
+      subscription.remove();
+    };
   }, []);
 }
 

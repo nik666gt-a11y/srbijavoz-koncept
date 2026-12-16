@@ -24,7 +24,12 @@ export default function OfficialNews() {
   const [infoOpen, setInfoOpen] = useState(false);
   const queryClient = useQueryClient();
   const largeText = useTracked((state) => state.settings.largeText);
-  const { data = emptyFeed, isLoading, isRefetching, refetch } = useQuery({
+  const {
+    data = emptyFeed,
+    isLoading,
+    isRefetching,
+    refetch,
+  } = useQuery({
     queryKey: NEWS_KEY,
     queryFn: async () => {
       const response = await fetchOfficialNews();
@@ -41,9 +46,13 @@ export default function OfficialNews() {
   const checkedAt = data.fetchedAt ? displayTime(data.fetchedAt, i18n.language) : null;
   const unavailableText = data.failureCode === 'source-blocked' ? t('newsSourceBlocked') : t('newsUnavailable');
   const statusText = data.available
-    ? checkedAt ? t('newsUpdated', { time: checkedAt }) : t('newsSource')
+    ? checkedAt
+      ? t('newsUpdated', { time: checkedAt })
+      : t('newsSource')
     : data.items.length > 0
-      ? checkedAt ? t('newsStale', { time: checkedAt }) : t('newsCached')
+      ? checkedAt
+        ? t('newsStale', { time: checkedAt })
+        : t('newsCached')
       : unavailableText;
   const infoRows: InfoRow[] = [
     { text: t('newsSource'), tone: 'muted' },
@@ -54,42 +63,45 @@ export default function OfficialNews() {
   const openArticle = (url: string): void => {
     void Linking.openURL(url).catch(() => Alert.alert(t('news'), t('newsUnavailable')));
   };
-  const noticeLabel = (category: NewsCategory): string => t(
-    category === 'cancel' ? 'noticeCancel'
-      : category === 'delay' ? 'noticeDelay'
-        : category === 'works' ? 'noticeWorks' : 'noticeInfo',
-  );
-  const noticeColor = (category: NewsCategory): string => (
-    category === 'cancel' ? colors.accent : category === 'delay' ? colors.warning : colors.muted
-  );
+  const noticeLabel = (category: NewsCategory): string => t(category === 'cancel' ? 'noticeCancel' : category === 'delay' ? 'noticeDelay' : category === 'works' ? 'noticeWorks' : 'noticeInfo');
+  const noticeColor = (category: NewsCategory): string => (category === 'cancel' ? colors.accent : category === 'delay' ? colors.warning : colors.muted);
   const openOfficialSite = (): void => {
     void Linking.openURL('https://srbijavoz.rs/vesti/').catch(() => Alert.alert(t('news'), t('newsUnavailable')));
   };
 
   return (
-    <ScreenMotion><SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
-      <ScrollView
-        contentContainerStyle={s.container}
-        refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}
-      >
-        <View style={s.head}>
-          <Text style={[s.title, { color: colors.ink, fontSize: fontSize(32, largeText) }]}>{t('news')}</Text>
-          <InfoButton onPress={() => setInfoOpen(true)} label={t('infoTitle')} />
-        </View>
-        <InfoSheet visible={infoOpen} onClose={() => setInfoOpen(false)} rows={infoRows} />
-        <Text style={[s.intro, { color: colors.muted, fontSize: fontSize(14, largeText) }]}>{t('newsIntro')}</Text>
-        <View style={[s.sourceBox, { backgroundColor: colors.surface }]}>
-          <Feather name={data.available ? 'check-circle' : 'alert-circle'} size={18} color={data.available ? colors.success : colors.warning} />
-          <Text style={[s.status, { color: data.available ? colors.success : colors.warning }]}>{statusText}</Text>
-        </View>
-        {!data.available && data.items.length === 0 && <Pressable accessibilityRole="button" onPress={() => void refetch()} style={[s.retry, { backgroundColor: colors.soft }]}><Feather name="refresh-cw" size={15} color={colors.ink} /><Text style={[s.retryText, { color: colors.ink }]}>{t('retry')}</Text></Pressable>}
-        {!data.available && data.failureCode === 'source-blocked' && data.items.length > 0 && <Text style={[s.empty, { color: colors.warning }]}>{t('newsSourceBlocked')}</Text>}
-        {!data.available && <Pressable accessibilityRole="link" onPress={openOfficialSite} style={s.officialLink}><Feather name="external-link" size={15} color={colors.accent} /><Text style={[s.open, { color: colors.accent }]}>{t('newsOpenOfficialSite')}</Text></Pressable>}
-        {isLoading && data.items.length === 0
-          ? <Text style={[s.empty, { color: colors.muted }]}>{t('loading')}</Text>
-          : data.items.length === 0
-            ? data.available && <Text style={[s.empty, { color: colors.muted }]}>{t('newsEmpty')}</Text>
-            : data.items.map((article) => (
+    <ScreenMotion>
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top']}>
+        <ScrollView contentContainerStyle={s.container} refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}>
+          <View style={s.head}>
+            <Text style={[s.title, { color: colors.ink, fontSize: fontSize(32, largeText) }]}>{t('news')}</Text>
+            <InfoButton onPress={() => setInfoOpen(true)} label={t('infoTitle')} />
+          </View>
+          <InfoSheet visible={infoOpen} onClose={() => setInfoOpen(false)} rows={infoRows} />
+          <Text style={[s.intro, { color: colors.muted, fontSize: fontSize(14, largeText) }]}>{t('newsIntro')}</Text>
+          <View style={[s.sourceBox, { backgroundColor: colors.surface }]}>
+            <Feather name={data.available ? 'check-circle' : 'alert-circle'} size={18} color={data.available ? colors.success : colors.warning} />
+            <Text style={[s.status, { color: data.available ? colors.success : colors.warning }]}>{statusText}</Text>
+          </View>
+          {!data.available && data.items.length === 0 && (
+            <Pressable accessibilityRole="button" onPress={() => void refetch()} style={[s.retry, { backgroundColor: colors.soft }]}>
+              <Feather name="refresh-cw" size={15} color={colors.ink} />
+              <Text style={[s.retryText, { color: colors.ink }]}>{t('retry')}</Text>
+            </Pressable>
+          )}
+          {!data.available && data.failureCode === 'source-blocked' && data.items.length > 0 && <Text style={[s.empty, { color: colors.warning }]}>{t('newsSourceBlocked')}</Text>}
+          {!data.available && (
+            <Pressable accessibilityRole="link" onPress={openOfficialSite} style={s.officialLink}>
+              <Feather name="external-link" size={15} color={colors.accent} />
+              <Text style={[s.open, { color: colors.accent }]}>{t('newsOpenOfficialSite')}</Text>
+            </Pressable>
+          )}
+          {isLoading && data.items.length === 0 ? (
+            <Text style={[s.empty, { color: colors.muted }]}>{t('loading')}</Text>
+          ) : data.items.length === 0 ? (
+            data.available && <Text style={[s.empty, { color: colors.muted }]}>{t('newsEmpty')}</Text>
+          ) : (
+            data.items.map((article) => (
               <Pressable
                 key={article.id}
                 accessibilityRole="link"
@@ -101,15 +113,15 @@ export default function OfficialNews() {
                   <Text style={[s.date, { color: colors.muted }]}>{formatNewsDate(article.publishedAt, i18n.language)}</Text>
                   <Feather name="external-link" size={16} color={colors.muted} />
                 </View>
-                {(article.category || article.trains?.length) ? (
+                {article.category || article.trains?.length ? (
                   <View style={s.noticeRow}>
                     {article.category ? (
-                      <Text style={[s.noticeBadge, { color: noticeColor(article.category), borderColor: noticeColor(article.category) }]}>
-                        {noticeLabel(article.category)}
-                      </Text>
+                      <Text style={[s.noticeBadge, { color: noticeColor(article.category), borderColor: noticeColor(article.category) }]}>{noticeLabel(article.category)}</Text>
                     ) : null}
                     {article.trains?.map((number) => (
-                      <Text key={number} style={[s.trainChip, { color: colors.ink, backgroundColor: colors.soft }]}>#{number}</Text>
+                      <Text key={number} style={[s.trainChip, { color: colors.ink, backgroundColor: colors.soft }]}>
+                        #{number}
+                      </Text>
                     ))}
                   </View>
                 ) : null}
@@ -117,9 +129,11 @@ export default function OfficialNews() {
                 {!!article.excerpt && <Text style={[s.excerpt, { color: colors.muted, fontSize: fontSize(13, largeText) }]}>{article.excerpt}</Text>}
                 <Text style={[s.open, { color: colors.accent }]}>{t('newsOpen')}</Text>
               </Pressable>
-            ))}
-      </ScrollView>
-    </SafeAreaView></ScreenMotion>
+            ))
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    </ScreenMotion>
   );
 }
 

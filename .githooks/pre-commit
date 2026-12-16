@@ -1,0 +1,14 @@
+#!/bin/sh
+# Pre-commit hook: verify formatting for staged code files only.
+# Installed via `npm install` (the `prepare` script sets core.hooksPath=.githooks).
+
+staged=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(ts|tsx|js|jsx|mjs|cjs)$' || true)
+if [ -z "$staged" ]; then
+  exit 0
+fi
+
+if ! printf '%s\n' "$staged" | xargs npx prettier --check --; then
+  echo ""
+  echo "Pre-commit: formatting check failed. Run 'npm run format' and stage the changes."
+  exit 1
+fi

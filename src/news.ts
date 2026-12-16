@@ -35,11 +35,66 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const CYRILLIC_TO_LATIN: Record<string, string> = {
-  А: 'A', а: 'a', Б: 'B', б: 'b', В: 'V', в: 'v', Г: 'G', г: 'g', Д: 'D', д: 'd', Ђ: 'Đ', ђ: 'đ',
-  Е: 'E', е: 'e', Ж: 'Ž', ж: 'ž', З: 'Z', з: 'z', И: 'I', и: 'i', Ј: 'J', ј: 'j', К: 'K', к: 'k',
-  Л: 'L', л: 'l', Љ: 'Lj', љ: 'lj', М: 'M', м: 'm', Н: 'N', н: 'n', Њ: 'Nj', њ: 'nj', О: 'O', о: 'o',
-  П: 'P', п: 'p', Р: 'R', р: 'r', С: 'S', с: 's', Т: 'T', т: 't', Ћ: 'Ć', ћ: 'ć', У: 'U', у: 'u',
-  Ф: 'F', ф: 'f', Х: 'H', х: 'h', Ц: 'C', ц: 'c', Ч: 'Č', ч: 'č', Џ: 'Dž', џ: 'dž', Ш: 'Š', ш: 'š',
+  А: 'A',
+  а: 'a',
+  Б: 'B',
+  б: 'b',
+  В: 'V',
+  в: 'v',
+  Г: 'G',
+  г: 'g',
+  Д: 'D',
+  д: 'd',
+  Ђ: 'Đ',
+  ђ: 'đ',
+  Е: 'E',
+  е: 'e',
+  Ж: 'Ž',
+  ж: 'ž',
+  З: 'Z',
+  з: 'z',
+  И: 'I',
+  и: 'i',
+  Ј: 'J',
+  ј: 'j',
+  К: 'K',
+  к: 'k',
+  Л: 'L',
+  л: 'l',
+  Љ: 'Lj',
+  љ: 'lj',
+  М: 'M',
+  м: 'm',
+  Н: 'N',
+  н: 'n',
+  Њ: 'Nj',
+  њ: 'nj',
+  О: 'O',
+  о: 'o',
+  П: 'P',
+  п: 'p',
+  Р: 'R',
+  р: 'r',
+  С: 'S',
+  с: 's',
+  Т: 'T',
+  т: 't',
+  Ћ: 'Ć',
+  ћ: 'ć',
+  У: 'U',
+  у: 'u',
+  Ф: 'F',
+  ф: 'f',
+  Х: 'H',
+  х: 'h',
+  Ц: 'C',
+  ц: 'c',
+  Ч: 'Č',
+  ч: 'č',
+  Џ: 'Dž',
+  џ: 'dž',
+  Ш: 'Š',
+  ш: 'š',
 };
 
 function latinizeSerbian(value: string): string {
@@ -47,7 +102,9 @@ function latinizeSerbian(value: string): string {
 }
 
 function normalizedWordPressKey(value: string): string {
-  const normalized = latinizeSerbian(value).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const normalized = latinizeSerbian(value)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
   // The Serbian-Cyrillic spelling of English "excerpt" writes x as "кс".
   return normalized === 'ekscerpt' ? 'excerpt' : normalized;
 }
@@ -111,15 +168,10 @@ function parseArticle(value: unknown): NewsArticle | undefined {
   if (typeof title !== 'string' || !title.trim()) return undefined;
   if (typeof publishedAt !== 'string' || Number.isNaN(Date.parse(publishedAt))) return undefined;
   if (!safeUrl) return undefined;
-  const category: NewsCategory | undefined = value.category === 'cancel' || value.category === 'delay'
-    || value.category === 'works' || value.category === 'info' ? value.category : undefined;
-  const trains = Array.isArray(value.trains)
-    ? [...new Set(value.trains.filter((item): item is number => typeof item === 'number' && Number.isInteger(item) && item > 0))].slice(0, 50)
-    : [];
-  const delayMin = typeof value.delayMin === 'number' && Number.isFinite(value.delayMin) && value.delayMin > 0
-    ? Math.min(600, Math.round(value.delayMin)) : undefined;
-  const serviceDate = typeof value.serviceDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.serviceDate)
-    ? value.serviceDate : undefined;
+  const category: NewsCategory | undefined = value.category === 'cancel' || value.category === 'delay' || value.category === 'works' || value.category === 'info' ? value.category : undefined;
+  const trains = Array.isArray(value.trains) ? [...new Set(value.trains.filter((item): item is number => typeof item === 'number' && Number.isInteger(item) && item > 0))].slice(0, 50) : [];
+  const delayMin = typeof value.delayMin === 'number' && Number.isFinite(value.delayMin) && value.delayMin > 0 ? Math.min(600, Math.round(value.delayMin)) : undefined;
+  const serviceDate = typeof value.serviceDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.serviceDate) ? value.serviceDate : undefined;
   return {
     id,
     title: cleanRenderedText(title, 220),
@@ -163,18 +215,20 @@ function normalizeWordPressDate(value: unknown): string | undefined {
 /** Parse the official public WordPress REST response for the client-side news fallback. */
 export function parseOfficialWordPressNews(value: unknown, fetchedAt = Date.now()): NewsFeed {
   if (!Array.isArray(value)) throw new Error('Invalid official WordPress news response');
-  const items = value.flatMap((post): NewsArticle[] => {
-    if (!isRecord(post)) return [];
-    const id = wordPressField(post, 'id');
-    if (typeof id !== 'number' || !Number.isInteger(id) || id < 1) return [];
-    const title = cleanRenderedText(wordpressRenderedField(wordPressField(post, 'title')), 220);
-    const excerpt = cleanRenderedText(wordpressRenderedField(wordPressField(post, 'excerpt')), 500);
-    const url = officialNewsUrl(wordPressField(post, 'link'));
-    const publishedAt = normalizeWordPressDate(wordPressField(post, 'date_gmt'))
-      ?? normalizeWordPressDate(wordPressField(post, 'date'));
-    if (!title || !url || !publishedAt) return [];
-    return [{ id, title, excerpt, publishedAt, url }];
-  }).sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)).slice(0, 30);
+  const items = value
+    .flatMap((post): NewsArticle[] => {
+      if (!isRecord(post)) return [];
+      const id = wordPressField(post, 'id');
+      if (typeof id !== 'number' || !Number.isInteger(id) || id < 1) return [];
+      const title = cleanRenderedText(wordpressRenderedField(wordPressField(post, 'title')), 220);
+      const excerpt = cleanRenderedText(wordpressRenderedField(wordPressField(post, 'excerpt')), 500);
+      const url = officialNewsUrl(wordPressField(post, 'link'));
+      const publishedAt = normalizeWordPressDate(wordPressField(post, 'date_gmt')) ?? normalizeWordPressDate(wordPressField(post, 'date'));
+      if (!title || !url || !publishedAt) return [];
+      return [{ id, title, excerpt, publishedAt, url }];
+    })
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+    .slice(0, 30);
   if (value.length > 0 && items.length === 0) throw new Error('No valid official WordPress news items');
   return { items, fetchedAt: Number.isFinite(fetchedAt) ? fetchedAt : Date.now(), available: true, isStale: false };
 }
@@ -191,7 +245,7 @@ function stableRssId(identity: string): number {
     hash ^= identity.charCodeAt(index);
     hash = Math.imul(hash, 0x01000193);
   }
-  return (hash >>> 0) || 1;
+  return hash >>> 0 || 1;
 }
 
 /** Parse the official WordPress RSS feed if the REST endpoint is unavailable. */
@@ -200,20 +254,23 @@ export function parseOfficialRssNews(value: unknown, fetchedAt = Date.now()): Ne
   const xml = value.replace(/<(\/?)([^\s/>!?]+)(?=[\s/>])/g, (_match, close: string, tag: string) => `<${close}${latinizeSerbian(tag)}`);
   if (!/<rss\b/i.test(xml) || !/<channel\b/i.test(xml)) throw new Error('Invalid official RSS document');
   const entries = [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item\s*>/gi)];
-  const items = entries.flatMap((entry): NewsArticle[] => {
-    const block = entry[1] ?? '';
-    const title = cleanRenderedText(readXmlTag(block, 'title'), 220);
-    const excerpt = cleanRenderedText(readXmlTag(block, 'description') || readXmlTag(block, 'content:encoded'), 500);
-    const url = officialNewsUrl(readXmlTag(block, 'link'));
-    const rawDate = latinizeSerbian(readXmlTag(block, 'pubDate') || readXmlTag(block, 'date')).trim();
-    const timestamp = Date.parse(rawDate);
-    if (!title || !url || !Number.isFinite(timestamp)) return [];
-    const guid = readXmlTag(block, 'guid').trim();
-    const numericId = `${guid} ${url}`.match(/(?:[?&](?:p|post_id)=|\/)(\d+)(?:[/?#\s]|$)/i)?.[1];
-    const id = numericId ? Number(numericId) : stableRssId(guid || url);
-    if (!Number.isSafeInteger(id) || id < 1) return [];
-    return [{ id, title, excerpt, publishedAt: new Date(timestamp).toISOString(), url }];
-  }).sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)).slice(0, 30);
+  const items = entries
+    .flatMap((entry): NewsArticle[] => {
+      const block = entry[1] ?? '';
+      const title = cleanRenderedText(readXmlTag(block, 'title'), 220);
+      const excerpt = cleanRenderedText(readXmlTag(block, 'description') || readXmlTag(block, 'content:encoded'), 500);
+      const url = officialNewsUrl(readXmlTag(block, 'link'));
+      const rawDate = latinizeSerbian(readXmlTag(block, 'pubDate') || readXmlTag(block, 'date')).trim();
+      const timestamp = Date.parse(rawDate);
+      if (!title || !url || !Number.isFinite(timestamp)) return [];
+      const guid = readXmlTag(block, 'guid').trim();
+      const numericId = `${guid} ${url}`.match(/(?:[?&](?:p|post_id)=|\/)(\d+)(?:[/?#\s]|$)/i)?.[1];
+      const id = numericId ? Number(numericId) : stableRssId(guid || url);
+      if (!Number.isSafeInteger(id) || id < 1) return [];
+      return [{ id, title, excerpt, publishedAt: new Date(timestamp).toISOString(), url }];
+    })
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+    .slice(0, 30);
   if (entries.length > 0 && items.length === 0) throw new Error('No valid official RSS news items');
   return { items, fetchedAt: Number.isFinite(fetchedAt) ? fetchedAt : Date.now(), available: true, isStale: false };
 }
@@ -228,8 +285,18 @@ const EXPLICIT_CANCELLATION = /\b(?:nece saobracati|ne saobracaju|nece saobracat
 const DELAY_MARKER = /\b(?:kasnjenje|kasnjenja|kasni|kasne|kasnio|zakasnjenje|zadrzavanje)\b/;
 const WORKS_MARKER = /\b(?:radovi|radova|radovima|izmena saobracaja|izmena organizacije|remont|rekonstrukcija|zatvor koloseka|prekid saobracaja|vanredno|poledica|smetnje|obustava saobracaja)\b/;
 const MONTH_NUMBERS: Record<string, number> = {
-  januara: 1, februara: 2, marta: 3, aprila: 4, maja: 5, juna: 6,
-  jula: 7, avgusta: 8, septembra: 9, oktobra: 10, novembra: 11, decembra: 12,
+  januara: 1,
+  februara: 2,
+  marta: 3,
+  aprila: 4,
+  maja: 5,
+  juna: 6,
+  jula: 7,
+  avgusta: 8,
+  septembra: 9,
+  oktobra: 10,
+  novembra: 11,
+  decembra: 12,
 };
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -286,8 +353,7 @@ export function extractNoticeDelay(content: string): number | undefined {
 }
 
 function isoServiceDate(year: number, month: number, day: number): string | undefined {
-  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)
-    || year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return undefined;
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day) || year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return undefined;
   const date = new Date(Date.UTC(year, month - 1, day));
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -316,32 +382,36 @@ export function extractNoticeServiceDate(content: string, publishedAt: string): 
 export function parseOfficialInfoPosts(value: unknown, fetchedAt = Date.now()): NewsFeed {
   if (!Array.isArray(value)) throw new Error('Invalid official info feed response');
   const now = Number.isFinite(fetchedAt) ? fetchedAt : Date.now();
-  const items = value.flatMap((post): NewsArticle[] => {
-    if (!isRecord(post)) return [];
-    const id = wordPressField(post, 'id');
-    if (typeof id !== 'number' || !Number.isInteger(id) || id < 1) return [];
-    const title = cleanRenderedText(wordpressRenderedField(wordPressField(post, 'title')), 220);
-    const content = cleanRenderedText(wordpressRenderedField(wordPressField(post, 'content')), 8_000);
-    const url = officialNewsUrl(wordPressField(post, 'link'));
-    const publishedAt = normalizeWordPressDate(wordPressField(post, 'date_gmt'))
-      ?? normalizeWordPressDate(wordPressField(post, 'date'));
-    if (!title || !url || !publishedAt) return [];
-    const category = classifyServiceNotice(title, content);
-    const trains = extractNoticeTrains(title, content);
-    const delayMin = category === 'delay' ? extractNoticeDelay(content) : undefined;
-    const serviceDate = extractNoticeServiceDate(content, publishedAt);
-    return [{
-      id,
-      title,
-      excerpt: content.slice(0, 500),
-      publishedAt,
-      url,
-      category,
-      ...(trains.length ? { trains } : {}),
-      ...(delayMin !== undefined ? { delayMin } : {}),
-      ...(serviceDate ? { serviceDate } : {}),
-    }];
-  }).sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)).slice(0, 30);
+  const items = value
+    .flatMap((post): NewsArticle[] => {
+      if (!isRecord(post)) return [];
+      const id = wordPressField(post, 'id');
+      if (typeof id !== 'number' || !Number.isInteger(id) || id < 1) return [];
+      const title = cleanRenderedText(wordpressRenderedField(wordPressField(post, 'title')), 220);
+      const content = cleanRenderedText(wordpressRenderedField(wordPressField(post, 'content')), 8_000);
+      const url = officialNewsUrl(wordPressField(post, 'link'));
+      const publishedAt = normalizeWordPressDate(wordPressField(post, 'date_gmt')) ?? normalizeWordPressDate(wordPressField(post, 'date'));
+      if (!title || !url || !publishedAt) return [];
+      const category = classifyServiceNotice(title, content);
+      const trains = extractNoticeTrains(title, content);
+      const delayMin = category === 'delay' ? extractNoticeDelay(content) : undefined;
+      const serviceDate = extractNoticeServiceDate(content, publishedAt);
+      return [
+        {
+          id,
+          title,
+          excerpt: content.slice(0, 500),
+          publishedAt,
+          url,
+          category,
+          ...(trains.length ? { trains } : {}),
+          ...(delayMin !== undefined ? { delayMin } : {}),
+          ...(serviceDate ? { serviceDate } : {}),
+        },
+      ];
+    })
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+    .slice(0, 30);
   if (value.length > 0 && items.length === 0) throw new Error('No valid official info feed items');
   return { items, fetchedAt: now, available: true, isStale: false };
 }
@@ -351,11 +421,7 @@ export function parseOfficialInfoPosts(value: unknown, fetchedAt = Date.now()): 
  * Only explicit cancellations/delays change a trip status; other notices still
  * surface the official reason on matching trains. Unnamed notices stay news only.
  */
-export function infoPostsToLiveUpdates(
-  items: NewsArticle[],
-  now = Date.now(),
-  maxAgeMs = DAY_MS,
-): LiveUpdate[] {
+export function infoPostsToLiveUpdates(items: NewsArticle[], now = Date.now(), maxAgeMs = DAY_MS): LiveUpdate[] {
   const byTrain = new Map<number, LiveUpdate>();
   for (const item of items) {
     if (!item.trains?.length) continue;
@@ -389,17 +455,11 @@ export function mergeNewsFeeds(...feeds: NewsFeed[]): NewsFeed {
       if (!previous || Date.parse(item.publishedAt) >= Date.parse(previous.publishedAt)) byUrl.set(key, item);
     }
   }
-  const items = [...byUrl.values()]
-    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
-    .slice(0, 30);
-  const fetchedAt = feeds.reduce<number | null>((max, feed) => (
-    feed.fetchedAt !== null && (max === null || feed.fetchedAt > max) ? feed.fetchedAt : max
-  ), null);
+  const items = [...byUrl.values()].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)).slice(0, 30);
+  const fetchedAt = feeds.reduce<number | null>((max, feed) => (feed.fetchedAt !== null && (max === null || feed.fetchedAt > max) ? feed.fetchedAt : max), null);
   const availableFeeds = feeds.filter((feed) => feed.available);
   const available = availableFeeds.length > 0 && items.length > 0;
-  const failureCode: NewsFailureCode | undefined = available
-    ? undefined
-    : feeds.some((feed) => feed.failureCode === 'source-blocked') ? 'source-blocked' : 'source-unavailable';
+  const failureCode: NewsFailureCode | undefined = available ? undefined : feeds.some((feed) => feed.failureCode === 'source-blocked') ? 'source-blocked' : 'source-unavailable';
   return {
     items,
     fetchedAt,

@@ -14,10 +14,7 @@ type CachedTimetable = PublishedTimetable & { version: string; cachedAt: number 
 function isTimetable(value: unknown): value is PublishedTimetable {
   if (typeof value !== 'object' || value === null) return false;
   const data = value as Partial<PublishedTimetable>;
-  return typeof data.validFrom === 'string'
-    && typeof data.validTo === 'string'
-    && Array.isArray(data.noServiceDates)
-    && Array.isArray(data.runs);
+  return typeof data.validFrom === 'string' && typeof data.validTo === 'string' && Array.isArray(data.noServiceDates) && Array.isArray(data.runs);
 }
 
 function syncTimetableState(source: 'bundled' | 'server', updatedAt: number | null): void {
@@ -44,8 +41,7 @@ export async function loadCachedTimetable(): Promise<boolean> {
       return false;
     }
     const cache = JSON.parse(raw) as CachedTimetable;
-    if (!isTimetable(cache) || typeof cache.version !== 'string' || !Number.isFinite(cache.cachedAt)
-      || !isCompatiblePublishedTimetableReplacement(cache.validFrom, cache.validTo)) {
+    if (!isTimetable(cache) || typeof cache.version !== 'string' || !Number.isFinite(cache.cachedAt) || !isCompatiblePublishedTimetableReplacement(cache.validFrom, cache.validTo)) {
       await discardCachedTimetable();
       return false;
     }
@@ -75,9 +71,7 @@ export async function refreshTimetableOnWifi(): Promise<boolean> {
       validTo: current.validTo || BG_VOZ_TIMETABLE_VALID_TO,
       source: current.source,
     });
-    if (version.source !== 'server'
-      || version.version === current.version
-      || !isCompatiblePublishedTimetableReplacement(version.validFrom, version.validTo)) return false;
+    if (version.source !== 'server' || version.version === current.version || !isCompatiblePublishedTimetableReplacement(version.validFrom, version.validTo)) return false;
     const response = await fetch(`${base}/timetable`, { headers: { Accept: 'application/json' } });
     if (!response.ok) return false;
     const json = (await response.json()) as unknown;

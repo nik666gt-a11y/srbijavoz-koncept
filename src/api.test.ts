@@ -63,15 +63,20 @@ describe('official news fetching', () => {
     const feed = await fetchOfficialNews();
 
     expect(mockFetch).toHaveBeenCalledTimes(2);
-    expect(mockFetch).toHaveBeenCalledWith(WORDPRESS_NEWS_URL, expect.objectContaining({
-      signal: expect.any(AbortSignal),
-      headers: { Accept: 'application/json', Cookie: 'rstr_script=lat' },
-    }));
+    expect(mockFetch).toHaveBeenCalledWith(
+      WORDPRESS_NEWS_URL,
+      expect.objectContaining({
+        signal: expect.any(AbortSignal),
+        headers: { Accept: 'application/json', Cookie: 'rstr_script=lat' },
+      }),
+    );
     expect(feed).toMatchObject({ available: true, isStale: false });
-    expect(feed.items).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 7495, title: 'Ред вожње 2026/2027', url: 'https://srbijavoz.rs/novi-red-voznje/' }),
-      expect.objectContaining({ id: 41042, category: 'cancel', trains: [2760] }),
-    ]));
+    expect(feed.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 7495, title: 'Ред вожње 2026/2027', url: 'https://srbijavoz.rs/novi-red-voznje/' }),
+        expect.objectContaining({ id: 41042, category: 'cancel', trains: [2760] }),
+      ]),
+    );
   });
 
   it('bypasses an empty Worker cache and consults the official sources directly', async () => {
@@ -94,7 +99,9 @@ describe('official news fetching', () => {
     const rss = `<rss><channel><item><title>Обавештење</title><link>https://srbijavoz.rs/vesti/obavestenje/</link><pubDate>Fri, 11 Dec 2026 08:39:14 +0000</pubDate><guid>https://srbijavoz.rs/?p=7495</guid><description>Проверите званичне информације.</description></item></channel></rss>`;
     respondByUrl({
       [WORDPRESS_NEWS_URL]: () => ({ ok: false, status: 403 }),
-      [INFO_POSTS_URL]: () => { throw new Error('offline'); },
+      [INFO_POSTS_URL]: () => {
+        throw new Error('offline');
+      },
       [RSS_NEWS_URL]: () => ({ ok: true, text: async () => rss }),
     });
 

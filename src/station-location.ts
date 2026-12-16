@@ -1,10 +1,7 @@
 import * as Location from 'expo-location';
 import { nearestStation, type Station } from './data';
 
-export type NearestStationOutcome =
-  | { status: 'found'; station: Station; accuracyMeters: number | null; precise: boolean }
-  | { status: 'denied' }
-  | { status: 'error' };
+export type NearestStationOutcome = { status: 'found'; station: Station; accuracyMeters: number | null; precise: boolean } | { status: 'denied' } | { status: 'error' };
 
 /**
  * Find the closest known station using the best location fix available.
@@ -23,11 +20,7 @@ export async function locateNearestStation(): Promise<NearestStationOutcome> {
   }
   if (!permission.granted) return { status: 'denied' };
 
-  const precise = permission.android
-    ? permission.android.accuracy === 'fine'
-    : permission.ios
-      ? permission.ios.accuracy === 'full'
-      : true;
+  const precise = permission.android ? permission.android.accuracy === 'fine' : permission.ios ? permission.ios.accuracy === 'full' : true;
 
   let position: Location.LocationObject | null = null;
   try {

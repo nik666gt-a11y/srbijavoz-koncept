@@ -10,8 +10,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? '0.0.0.0';
 const feedUrl = process.env.SRBIJAVOZ_FEED_URL ?? '';
-const configuredNewsUrl = officialSrbijaVozUrl(process.env.SRBIJAVOZ_NEWS_URL ?? 'https://srbijavoz.rs/wp-json/wp/v2/posts?per_page=20&_fields=id,date,date_gmt,link,title,excerpt,categories&rstr_script=lat');
-const newsUrl = configuredNewsUrl ? (() => { const url = new URL(configuredNewsUrl); url.searchParams.set('rstr_script', 'lat'); return url.toString(); })() : '';
+const configuredNewsUrl = officialSrbijaVozUrl(
+  process.env.SRBIJAVOZ_NEWS_URL ?? 'https://srbijavoz.rs/wp-json/wp/v2/posts?per_page=20&_fields=id,date,date_gmt,link,title,excerpt,categories&rstr_script=lat',
+);
+const newsUrl = configuredNewsUrl
+  ? (() => {
+      const url = new URL(configuredNewsUrl);
+      url.searchParams.set('rstr_script', 'lat');
+      return url.toString();
+    })()
+  : '';
 const newsRssUrl = 'https://srbijavoz.rs/feed/?rstr_script=lat';
 const defaultInfoUrl = 'https://www.srbvoz.rs/wp-json/wp/v2/info_post?per_page=30&rstr_script=lat&_fields=id,date,date_gmt,link,title,content';
 const infoUrl = officialSrbijaVozUrl(process.env.SRBIJAVOZ_INFO_URL ?? defaultInfoUrl) ?? defaultInfoUrl;
@@ -35,7 +43,11 @@ function emptyState() {
 }
 
 async function readJson(path, fallback) {
-  try { return JSON.parse(await readFile(path, 'utf8')); } catch { return fallback; }
+  try {
+    return JSON.parse(await readFile(path, 'utf8'));
+  } catch {
+    return fallback;
+  }
 }
 
 let state = await readJson(stateFile, emptyState());
@@ -123,16 +135,19 @@ function delayBucket(update) {
 }
 
 function changed(prev, next) {
-  return prev.status !== next.status
-    || (prev.platform ?? null) !== (next.platform ?? null)
-    || Math.abs((prev.delayMin ?? 0) - (next.delayMin ?? 0)) > 2;
+  return prev.status !== next.status || (prev.platform ?? null) !== (next.platform ?? null) || Math.abs((prev.delayMin ?? 0) - (next.delayMin ?? 0)) > 2;
 }
 
 function belgradeParts(date = new Date()) {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Europe/Belgrade',
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
   }).formatToParts(date);
   const get = (type) => parts.find((p) => p.type === type)?.value ?? '';
   return {
@@ -164,7 +179,7 @@ function isServiceToday(parts, run) {
   if (!run || !timetable) return false;
   if (parts.date < timetable.validFrom || parts.date > timetable.validTo) return false;
   if ((timetable.noServiceDates ?? []).includes(parts.date)) return false;
-  const weekdayIndex = ({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 })[parts.weekday];
+  const weekdayIndex = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[parts.weekday];
   if (run.weekdays) return run.weekdays.includes(weekdayIndex);
   // Missing weekday metadata in the currently bundled BG:VOZ file means Mon–Fri.
   return weekdayIndex >= 1 && weekdayIndex <= 5;
@@ -195,10 +210,16 @@ function isRouteCancellationWithinHour(sub, update) {
 function scheduledHours(trainNumber) {
   const run = timetable?.runs?.find((item) => Number(item.number) === Number(trainNumber));
   if (!Array.isArray(run?.stops)) return [];
-  return [...new Set(run.stops.map((stop) => {
-    const departure = stop.departureTime ?? stop.time;
-    return Number.isFinite(departure) ? Math.floor(departure / 60) : null;
-  }).filter((hour) => hour !== null))].sort((a, b) => a - b);
+  return [
+    ...new Set(
+      run.stops
+        .map((stop) => {
+          const departure = stop.departureTime ?? stop.time;
+          return Number.isFinite(departure) ? Math.floor(departure / 60) : null;
+        })
+        .filter((hour) => hour !== null),
+    ),
+  ].sort((a, b) => a - b);
 }
 
 async function sendExpoPush(sub, title, body, dedupeKey, data = {}) {
@@ -259,9 +280,7 @@ async function pollOfficialInfo({ force = false } = {}) {
       const previous = live.get(update.trainNumber);
       if (!previous || timeMs(update.publishedAt) >= timeMs(previous.publishedAt)) live.set(update.trainNumber, update);
     }
-    state.live = [...live.values()]
-      .filter((item) => Number.isFinite(timeMs(item.publishedAt)) && now - timeMs(item.publishedAt) <= LIVE_MAX_AGE_MS)
-      .sort((a, b) => a.trainNumber - b.trainNumber);
+    state.live = [...live.values()].filter((item) => Number.isFinite(timeMs(item.publishedAt)) && now - timeMs(item.publishedAt) <= LIVE_MAX_AGE_MS).sort((a, b) => a.trainNumber - b.trainNumber);
     state.liveNotices = feed.items;
     state.liveFetchedAt = now;
     await saveState();
@@ -316,7 +335,9 @@ async function pollFeed() {
         if (isQuiet(nowParts, sub.quietHours) && !quietException) continue;
         const serviceDate = belgradeParts(new Date(timeMs(update.publishedAt))).date;
         await sendExpoPush(sub, title, body, `feed:${serviceDate}:${update.trainNumber}:${update.status ?? 'unknown'}:${delayBucket(update)}:${update.platform ?? ''}`, {
-          trainNumber: update.trainNumber, status: update.status ?? 'unknown', platform: update.platform,
+          trainNumber: update.trainNumber,
+          status: update.status ?? 'unknown',
+          platform: update.platform,
         });
       }
     }
@@ -337,9 +358,15 @@ async function sendQueuedNewsAlerts() {
     }
     const article = pending.article;
     const publishedAt = Date.parse(article.publishedAt);
-    if (!Number.isInteger(article.id) || article.id < 1 || String(article.id) !== articleId
-      || !isCriticalServiceNotice(article) || !officialSrbijaVozUrl(article.url)
-      || !Number.isFinite(publishedAt) || now - publishedAt > NEWS_MAX_AGE_MS) {
+    if (
+      !Number.isInteger(article.id) ||
+      article.id < 1 ||
+      String(article.id) !== articleId ||
+      !isCriticalServiceNotice(article) ||
+      !officialSrbijaVozUrl(article.url) ||
+      !Number.isFinite(publishedAt) ||
+      now - publishedAt > NEWS_MAX_AGE_MS
+    ) {
       delete state.newsPushQueue[articleId];
       continue;
     }
@@ -364,7 +391,9 @@ async function sendQueuedNewsAlerts() {
       const excerpt = typeof article.excerpt === 'string' ? article.excerpt.slice(0, 140) : '';
       const body = excerpt ? `${article.title} — ${excerpt}` : article.title;
       const sent = await sendExpoPush(sub, 'Važna promena saobraćaja', body.slice(0, 240), `news:${articleId}`, {
-        type: 'official-news', articleId: Number(articleId), url: article.url,
+        type: 'official-news',
+        articleId: Number(articleId),
+        url: article.url,
       });
       if (sent) delivered.add(token);
     }
@@ -428,7 +457,14 @@ async function pollNews() {
     const previousFetchedAt = state.newsFetchedAt;
     const previousIds = new Set(state.news.map((item) => item.id));
     const criticalNewArticles = selectNewCriticalServiceNotices(incoming, previousIds, previousFetchedAt, checkedAt, NEWS_MAX_AGE_MS);
-    const subscribers = [...new Set(state.subscriptions.filter((sub) => sub.enabled !== false).map((sub) => sub.token).filter((token) => typeof token === 'string'))];
+    const subscribers = [
+      ...new Set(
+        state.subscriptions
+          .filter((sub) => sub.enabled !== false)
+          .map((sub) => sub.token)
+          .filter((token) => typeof token === 'string'),
+      ),
+    ];
     if (subscribers.length) {
       for (const article of criticalNewArticles) {
         state.newsPushQueue[String(article.id)] ??= { article, tokens: subscribers, detectedAt: checkedAt, delivered: [], lastAttemptAt: {} };
@@ -468,7 +504,10 @@ async function sendScheduledMyRouteAlerts() {
       if (isQuiet(parts, sub.quietHours)) continue;
       const leaveIn = Math.max(0, remaining - Number(route.walkMinutes ?? 5) - 5);
       const platform = update?.platform === undefined ? '' : `, peron ${update.platform}`;
-      await sendExpoPush(sub, 'Moj put', `Voz za ${remaining} min${platform}, krenite za ${leaveIn} min`, `myroute:${parts.date}:${trainNumber}`, { trainNumber, status: update?.status ?? 'scheduled' });
+      await sendExpoPush(sub, 'Moj put', `Voz za ${remaining} min${platform}, krenite za ${leaveIn} min`, `myroute:${parts.date}:${trainNumber}`, {
+        trainNumber,
+        status: update?.status ?? 'scheduled',
+      });
     }
   }
 }
@@ -483,7 +522,9 @@ async function sendMeetingAlerts() {
       const arrival = watched.arriveMin + Math.max(0, update?.delayMin ?? 0);
       const remaining = arrival - nowMinute;
       if (remaining < 0 || remaining > 10 || isQuiet(parts, sub.quietHours)) continue;
-      await sendExpoPush(sub, 'Voz stiže', `Voz ${watched.number} stiže na ${watched.stationName} za ${remaining} min`, `meeting:${parts.date}:${watched.number}:${watched.stationName}`, { trainNumber: watched.number });
+      await sendExpoPush(sub, 'Voz stiže', `Voz ${watched.number} stiže na ${watched.stationName} za ${remaining} min`, `meeting:${parts.date}:${watched.number}:${watched.stationName}`, {
+        trainNumber: watched.number,
+      });
     }
   }
 }
@@ -502,7 +543,14 @@ async function backgroundTick() {
 
 function send(res, status, body, headers = {}) {
   const bytes = Buffer.from(JSON.stringify(body));
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': bytes.length, 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', ...headers });
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': bytes.length,
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key',
+    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    ...headers,
+  });
   res.end(bytes);
 }
 
@@ -537,9 +585,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && url.pathname === '/live') {
     const now = Date.now();
     const liveFresh = Boolean(state.liveFetchedAt && now - state.liveFetchedAt <= LIVE_MAX_AGE_MS);
-    const updates = liveFresh
-      ? state.live.filter((item) => Number.isFinite(timeMs(item.publishedAt)) && now - timeMs(item.publishedAt) <= LIVE_MAX_AGE_MS)
-      : [];
+    const updates = liveFresh ? state.live.filter((item) => Number.isFinite(timeMs(item.publishedAt)) && now - timeMs(item.publishedAt) <= LIVE_MAX_AGE_MS) : [];
     return send(res, 200, {
       updates,
       fetchedAt: state.liveFetchedAt ?? now,
@@ -598,7 +644,8 @@ const server = http.createServer(async (req, res) => {
         updatedAt: Date.now(),
       };
       const index = state.subscriptions.findIndex((item) => item.token === next.token);
-      if (index < 0) state.subscriptions.push(next); else state.subscriptions[index] = next;
+      if (index < 0) state.subscriptions.push(next);
+      else state.subscriptions[index] = next;
       await saveState();
       return send(res, 200, { ok: true });
     } catch (error) {
@@ -615,10 +662,17 @@ server.listen(port, host, () => {
 
 void backgroundTick();
 void pollNews();
-const timer = setInterval(() => { void backgroundTick(); }, pollMs);
-const newsTimer = setInterval(() => { void pollNews(); }, newsPollMs);
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
-  clearInterval(timer);
-  clearInterval(newsTimer);
-  server.close(() => { void saveState().finally(() => process.exit(0)); });
-});
+const timer = setInterval(() => {
+  void backgroundTick();
+}, pollMs);
+const newsTimer = setInterval(() => {
+  void pollNews();
+}, newsPollMs);
+for (const signal of ['SIGINT', 'SIGTERM'])
+  process.on(signal, () => {
+    clearInterval(timer);
+    clearInterval(newsTimer);
+    server.close(() => {
+      void saveState().finally(() => process.exit(0));
+    });
+  });
