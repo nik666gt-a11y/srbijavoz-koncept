@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Extract sampled BG:VOZ station boards and full stop timings from Srbija Voz's timetable.
+"""Extract BG:VOZ station boards and full stop timings from Srbija Voz's timetable.
 
 Requires Python 3.10+ and beautifulsoup4. The script only reads public official pages; it
-never writes to a remote service. The default sample includes weeks at the start, middle,
-and end of the timetable, listed holidays, and seasonal spot checks. It is not a full-year
-calendar/timetable extraction; cached requests can be resumed with the cache options below.
+never writes to a remote service. By default it covers every service date in the
+2026/2027 validity period (364 days). Use --sample-dates for the smaller 36-date audit
+sample (boundary weeks, listed holidays, and seasonal spot checks). Successful requests
+are checkpointed to the cache files, so an interrupted full-year run resumes without
+starting over.
 """
 from __future__ import annotations
 
@@ -23,11 +25,13 @@ from urllib.request import Request, urlopen
 
 try:
     from bs4 import BeautifulSoup
-except ImportError as exc:  # pragma: no cover - local data extraction utility
-    raise SystemExit("Install beautifulsoup4 first: python -m pip install beautifulsoup4") from exc
+except ImportError:  # pragma: no cover - local data extraction utility
+    BeautifulSoup = None  # type: ignore[assignment,misc]
 
 BASE = "https://w3.srbvoz.rs/redvoznje"
 USER_AGENT = "Mozilla/5.0 (compatible; SrbijaVozKoncept/0.1.0; timetable-audit)"
+VALID_FROM = date(2026, 12, 13)
+VALID_TO = date(2027, 12, 11)
 HUBS = [
     ("BATAJNICA", 16204),
     ("OVČA", 16007),
@@ -38,17 +42,29 @@ HUBS = [
 ]
 
 
+def date_range(first: date, last: date) -> list[str]:
+    days: list[str] = []
+    day = first
+    while day <= last:
+        days.append(day.isoformat())
+        day += timedelta(days=1)
+    return days
+
+
 def schedule_dates() -> list[str]:
+    """Every service date in the 2026/2027 validity period (364 dates)."""
+    return date_range(VALID_FROM, VALID_TO)
+
+
+def sample_schedule_dates() -> list[str]:
+    """The original 36-date audit sample: boundary weeks, holidays, and spot checks."""
     dates: set[str] = set()
     for first, last in [
         (date(2026, 12, 13), date(2026, 12, 19)),
         (date(2027, 5, 10), date(2027, 5, 16)),
         (date(2027, 12, 6), date(2027, 12, 11)),
     ]:
-        day = first
-        while day <= last:
-            dates.add(day.isoformat())
-            day += timedelta(days=1)
+        dates.update(date_range(first, last))
     # Public holidays explicitly mentioned in the official notes, plus seasonal spot checks.
     dates.update({
         "2027-01-01", "2027-01-02", "2027-01-07",
@@ -159,6 +175,8 @@ def sample_service_dates(observed_dates: list[str], rule: dict[str, Any] | None)
 
 
 def parse_board(job: tuple[str, str, int, str]) -> dict[str, Any]:
+    if BeautifulSoup is None:
+        raise SystemExit("Install beautifulsoup4 first: python -m pip install beautifulsoup4")
     station_name, station_id, service_date, mode = job
     shown_date = date_display(service_date)
     url = (
@@ -267,16 +285,26 @@ def fetch_details(key: tuple[str, int], source: dict[str, Any], interval: float)
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", default="data/raw/bgvoz-2026-2027-official-extract.json")
-    parser.add_argument("--dates", nargs="*", help="ISO dates (default: audit sample weeks, listed holidays, and spot checks)")
+    parser.add_argument("--dates", nargs="*", help="ISO dates (default: every service date from 2026-12-13 through 2027-12-11)")
+    parser.add_argument("--sample-dates", action="store_true", help="use the smaller 36-date audit sample instead of the full service year")
     parser.add_argument("--workers", type=int, default=5, help="concurrent station-board page requests")
     parser.add_argument("--detail-workers", type=int, default=1, help="concurrent official train-detail API requests (keep low)")
     parser.add_argument("--detail-interval", type=float, default=2.5, help="minimum seconds between detail API requests")
     parser.add_argument("--detail-cache", help="resume successful detail requests from this JSON cache (default: beside output)")
     parser.add_argument("--board-cache", help="resume successful station-board requests from this JSON cache (default: beside output)")
     args = parser.parse_args()
-    dates = sorted(set(args.dates or schedule_dates()))
+    default_dates = sample_schedule_dates() if args.sample_dates else schedule_dates()
+    dates = sorted(set(args.dates or default_dates))
     if any(date.fromisoformat(day).isoformat() != day for day in dates):
         raise SystemExit("All dates must be valid ISO YYYY-MM-DD values")
+    if not dates:
+        raise SystemExit("At least one service date is required")
+    full_coverage = len(dates) == len(schedule_dates()) and dates[0] == VALID_FROM.isoformat() and dates[-1] == VALID_TO.isoformat()
+    coverage_status = (
+        "complete service-year date coverage (364 of 364 dates)"
+        if full_coverage
+        else f"partial/sampled date coverage ({len(dates)} dates); not a complete service-year calendar"
+    )
 
     output = Path(args.output)
     board_cache_path = Path(args.board_cache) if args.board_cache else output.with_suffix(".board-cache.json")
@@ -410,16 +438,16 @@ def main() -> int:
 
     payload = {
         "version": "2026/2027 BG:VOZ official source extract",
-        "validFrom": "2026-12-13",
-        "validTo": "2027-12-11",
+        "validFrom": VALID_FROM.isoformat(),
+        "validTo": VALID_TO.isoformat(),
         "retrievedAt": date.today().isoformat(),
         "source": "https://w3.srbvoz.rs/redvoznje/",
-        "coverageStatus": "sampled dates only; not a complete daily timetable or calendar",
+        "coverageStatus": coverage_status,
         "coverageDates": dates,
         "coverageStations": [name for name, _ in HUBS],
         "calendarSemantics": {
             "boardObservedDates": "dates a train row appeared on at least one sampled official station board",
-            "sampleServiceDates": "observed sample dates after applying a recognized official non-operation note; not a full-year date list",
+            "sampleServiceDates": "observed dates after applying a recognized official non-operation note; full-year when all 364 dates were fetched",
             "calendarRule": "parsed only for the verified 'Ne saob. sub, ned i ...' note; blank notes are not treated as an all-days rule",
         },
         "stationBoards": boards,

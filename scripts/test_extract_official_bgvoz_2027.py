@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import unittest
+from datetime import date, timedelta
 
 from scripts.extract_official_bgvoz_2027 import (
     calendar_rule_for_notes,
+    sample_schedule_dates,
     sample_service_dates,
     schedule_dates,
 )
@@ -17,13 +19,23 @@ OFFICIAL_NOTE = (
 
 
 class ServiceCalendarTests(unittest.TestCase):
-    def test_default_sample_dates_include_both_boundary_weekends_and_spot_checks(self) -> None:
+    def test_default_dates_cover_the_complete_364_day_service_year(self) -> None:
         dates = schedule_dates()
+        self.assertEqual(len(dates), 364)
+        self.assertEqual(len(set(dates)), 364)
+        self.assertEqual(dates, sorted(dates))
+        self.assertEqual(dates[0], "2026-12-13")
+        self.assertEqual(dates[-1], "2027-12-11")
+        self.assertEqual(date.fromisoformat(dates[-1]) - date.fromisoformat(dates[0]), timedelta(days=363))
+
+    def test_sample_dates_still_include_boundary_weeks_holidays_and_spot_checks(self) -> None:
+        dates = sample_schedule_dates()
         self.assertEqual(len(dates), 36)
         self.assertEqual(dates, sorted(set(dates)))
         self.assertIn("2027-07-17", dates)
         self.assertIn("2027-09-18", dates)
         self.assertIn("2027-12-11", dates)
+        self.assertTrue(set(dates).issubset(set(schedule_dates())))
 
     def test_parses_official_weekend_and_holiday_exclusions(self) -> None:
         rule = calendar_rule_for_notes([OFFICIAL_NOTE])

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { isCriticalServiceNotice, officialSrbijaVozUrl, selectNewCriticalServiceNotices } from './news-policy.mjs';
 import { normalizeOfficialRssPosts, normalizeOfficialWordPressPosts } from './news-source.mjs';
 import { infoPostsToLiveUpdates, mergeNewsFeeds, parseOfficialInfoPosts } from './info-feed.mjs';
+import { clientKey, createRateLimiter } from './rate-limit.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT ?? 8787);
@@ -35,6 +36,13 @@ const timetableVersion = process.env.TIMETABLE_VERSION ?? '2026/2027 BG:VOZ · p
 const expoPushUrl = 'https://exp.host/--/api/v2/push/send';
 const MAX_BODY = 64 * 1024;
 const MAX_HISTORY_PER_TRAIN = 2_000;
+const MAX_SUBSCRIPTIONS = Math.max(1, Number(process.env.MAX_SUBSCRIPTIONS ?? 5_000));
+const RATE_LIMIT_WINDOW_MS = Math.max(1_000, Number(process.env.RATE_LIMIT_WINDOW_MS ?? 60_000));
+const RATE_LIMIT_MAX = Math.max(1, Number(process.env.RATE_LIMIT_MAX ?? 120));
+const RATE_LIMIT_WRITE_MAX = Math.max(1, Number(process.env.RATE_LIMIT_WRITE_MAX ?? 20));
+const TRUST_PROXY = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
+const readLimiter = createRateLimiter({ windowMs: RATE_LIMIT_WINDOW_MS, max: RATE_LIMIT_MAX });
+const writeLimiter = createRateLimiter({ windowMs: RATE_LIMIT_WINDOW_MS, max: RATE_LIMIT_WRITE_MAX });
 
 await mkdir(dataDir, { recursive: true });
 
@@ -549,6 +557,8 @@ function send(res, status, body, headers = {}) {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key',
     'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
     ...headers,
   });
   res.end(bytes);
@@ -567,6 +577,14 @@ async function readBody(req) {
 
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return send(res, 204, {});
+  const key = clientKey(req, TRUST_PROXY);
+  const rate = (req.method === 'POST' ? writeLimiter : readLimiter).check(key);
+  if (!rate.allowed) {
+    return send(res, 429, { error: 'rate limit exceeded' }, { 'Retry-After': String(rate.retryAfterSec), 'X-RateLimit-Limit': String(rate.limit), 'X-RateLimit-Remaining': '0' });
+  }
+  const rateHeaders = { 'X-RateLimit-Limit': String(rate.limit), 'X-RateLimit-Remaining': String(rate.remaining) };
+  res.setHeader('X-RateLimit-Limit', rateHeaders['X-RateLimit-Limit']);
+  res.setHeader('X-RateLimit-Remaining', rateHeaders['X-RateLimit-Remaining']);
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
   if (req.method === 'GET' && url.pathname === '/health') {
     const liveFresh = Boolean(state.liveFetchedAt && Date.now() - state.liveFetchedAt <= LIVE_MAX_AGE_MS);
@@ -644,6 +662,7 @@ const server = http.createServer(async (req, res) => {
         updatedAt: Date.now(),
       };
       const index = state.subscriptions.findIndex((item) => item.token === next.token);
+      if (index < 0 && state.subscriptions.length >= MAX_SUBSCRIPTIONS) return send(res, 503, { error: 'subscription capacity reached' }, rateHeaders);
       if (index < 0) state.subscriptions.push(next);
       else state.subscriptions[index] = next;
       await saveState();

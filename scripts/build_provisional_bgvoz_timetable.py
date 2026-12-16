@@ -104,8 +104,12 @@ def main() -> None:
     if sum("officialNote" in run for run in runs) != 26:
         raise ValueError("Expected 26 runs with the recognized official non-operation note")
 
+    coverage_dates = extract.get("coverageDates") or []
+    if not coverage_dates:
+        raise ValueError("Official extract has no coverageDates")
+    coverage_label = "364-date extract" if len(coverage_dates) == 364 else f"{len(coverage_dates)}-date sample"
     bundle = {
-        "version": "2026/2027 BG:VOZ · provisional 36-date sample",
+        "version": f"2026/2027 BG:VOZ · provisional {coverage_label}",
         "validFrom": extract["validFrom"],
         "validTo": extract["validTo"],
         "sourceUrl": extract["source"],
@@ -113,7 +117,7 @@ def main() -> None:
         "runs": runs,
     }
     OUTPUT.write_text(json.dumps(bundle, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-    print(f"Wrote {len(runs)} provisional official BG:VOZ records to {OUTPUT}")
+    print(f"Wrote {len(runs)} provisional official BG:VOZ records ({len(coverage_dates)} coverage dates) to {OUTPUT}")
 
 
 if __name__ == "__main__":
